@@ -3,7 +3,11 @@ import { and, asc, gte, isNull, lte } from 'drizzle-orm';
 import { getDb } from '#lib/server/db.js';
 import {
 	closeItem,
+	createFolder,
 	createItem,
+	deleteFolder,
+	moveItems,
+	updateFolder,
 	dayChoices,
 	editItem,
 	listInbox,
@@ -81,6 +85,16 @@ export async function POST({ request }) {
 				return json({ ok: true, practiceId: toNewPractice(db, int(b.id), int(b.goalId)) });
 			case 'step':
 				return json({ ok: true, stepId: toStep(db, int(b.id), int(b.goalId)) });
+			case 'move':
+				return json({ ok: true, moved: moveItems(db, b.ids, b.folderId) });
+			case 'folderCreate':
+				return json({ ok: true, folder: createFolder(db, b) });
+			case 'folderEdit':
+				updateFolder(db, int(b.id), b);
+				break;
+			case 'folderDelete':
+				deleteFolder(db, int(b.id));
+				break;
 			case 'newGoal':
 				return json({ ok: true, goalId: toNewGoal(db, int(b.id), int(b.categoryId)) });
 			default:

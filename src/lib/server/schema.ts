@@ -172,8 +172,24 @@ export const appSettings = sqliteTable('app_settings', {
  * Spec 008 — «Входящие»: a thought written in one touch, sorted later. Only sorted, never done from here.
  * The text is a note document (Tiptap JSON, like notes). `clientId` makes the offline queue replay safe.
  */
+/**
+ * Folders of the inbox (owner 30.11.2026): thoughts are grouped, a folder has a name and a picture like a goal's
+ * (an icon, an emoji or letters on a palette colour). One level. A deleted folder leaves its items without one.
+ */
+export const inboxFolders = sqliteTable('inbox_folders', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	name: text('name').notNull(),
+	imageKind: text('image_kind', { enum: ['icon', 'emoji', 'text'] }).notNull().default('text'),
+	imageValue: text('image_value').notNull().default(''),
+	color: text('color').notNull().default('slate'),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
 export const inboxItems = sqliteTable('inbox_items', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
+	/** the folder it lies in; null — «Без папки» */
+	folderId: integer('folder_id'),
 	clientId: text('client_id').notNull().unique(),
 	text: text('text').notNull(),
 	createdAt: text('created_at').notNull(),

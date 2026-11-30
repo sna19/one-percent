@@ -7,6 +7,8 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import FolderIcon from '@lucide/svelte/icons/folder';
+	import GoalImage from '../GoalImage.svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import PracticeTree from '../PracticeTree.svelte';
 	import { colorOf } from '../palette.js';
@@ -33,7 +35,7 @@
 	}
 	let { item, practices, today, onClose, onChanged }: Props = $props();
 
-	type Step = 'menu' | 'practice' | 'day' | 'goal' | 'category' | 'step';
+	type Step = 'menu' | 'practice' | 'day' | 'goal' | 'category' | 'step' | 'folder';
 	let step = $state<Step>('menu');
 	// svelte-ignore state_referenced_locally
 	let day = $state<DateStr>(today);
@@ -49,7 +51,7 @@
 	let details = $state<NoteDoc | null>(parts.rest);
 	let rich = $state<RichEditor | undefined>();
 	// svelte-ignore state_referenced_locally
-	const original = JSON.stringify(joinDoc(parts.title, parts.rest));
+	let original = JSON.stringify(joinDoc(parts.title, parts.rest));
 
 	const sort = $derived(inbox.sort);
 	const tree = $derived(treeOfPractices(practices));
@@ -71,6 +73,8 @@
 		if (item.id === null || !doc.content?.length || JSON.stringify(doc) === original) return;
 		try {
 			await inbox.act({ action: 'edit', id: item.id, text: doc });
+			// saved: a second save of the same text would only move its «изменено»
+			original = JSON.stringify(doc);
 		} catch {
 			/* kept on screen; the next sort uses the old text */
 		}
@@ -123,8 +127,32 @@
 		day: 'В заметку дня',
 		goal: 'Новая практика: цель',
 		category: 'Новая цель: категория',
-		step: 'Дело'
+		step: 'Дело',
+		folder: 'Папка'
 	};
+
+	// 30.11.2026: the folder the item lies in; changed here — the phone's way to move it
+	// svelte-ignore state_referenced_locally
+	let folderId = $state<number | null>(item.folderId ?? null);
+	const folder = $derived(inbox.folders.find((f) => f.id === folderId) ?? null);
+	let newFolder = $state('');
+	async function putInto(id: number | null) {
+		folderId = id;
+		step = 'menu';
+		await saveText();
+		await inbox.move([item], id);
+	}
+	async function createAndPut() {
+		error = null;
+		try {
+			const r = await inbox.act({ action: 'folderCreate', name: newFolder });
+			newFolder = '';
+			await inbox.load();
+			await putInto((r.folder as { id: number }).id);
+		} catch (e) {
+			error = (e as Error).message;
+		}
+	}
 </script>
 
 {#snippet practiceButton(p: PracticeView, pick: (p: PracticeView) => void, mark = '')}
@@ -183,6 +211,12 @@
 			{/if}
 			<ul class="actions">
 				{#if !item.pending}
+					<li>
+						<button disabled={busy} onclick={() => (step = 'folder')}>
+							{#if folder}<GoalImage kind={folder.imageKind} value={folder.imageValue} color={folder.color} title={folder.name} size={20} />{:else}<FolderIcon size={20} />{/if}
+							Папка: {folder?.name ?? 'нет'}
+						</button>
+					</li>
 					<li><button disabled={busy} onclick={() => (step = 'practice')}><FilePen size={20} />В заметку практики</button></li>
 					<li><button disabled={busy} onclick={() => (step = 'day')}><DayIcon day={Number(today.slice(8))} size={20} />В заметку дня</button></li>
 					<li><button disabled={busy} onclick={() => (step = 'goal')}><Plus size={20} />Новая практика</button></li>
@@ -192,6 +226,19 @@
 				{/if}
 				<li><button class="quiet" disabled={busy} onclick={() => close2('delete')}><Trash2 size={20} />Удалить</button></li>
 			</ul>
+		{:else if step === 'folder'}
+			<ul class="list">
+				<li><button class="row" class:cur={folderId === null} onclick={() => putInto(null)}><FolderIcon size={18} /> Без папки</button></li>
+				{#each inbox.folders as f (f.id)}
+					<li>
+						<button class="row" class:cur={folderId === f.id} onclick={() => putInto(f.id)}><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={20} /> {f.name}</button>
+					</li>
+				{/each}
+			</ul>
+			<div class="newf">
+				<input bind:value={newFolder} maxlength="60" placeholder="Новая папка…" aria-label="Название новой папки" onkeydown={(e) => e.key === 'Enter' && newFolder.trim() && createAndPut()} />
+				<button disabled={!newFolder.trim()} onclick={createAndPut}>Создать и положить</button>
+			</div>
 		{:else if step === 'practice'}
 			<p class="muted">Текст допишется в конец заметки «Всегда» пунктом чеклиста.</p>
 			{@render practiceTree(toPractice, false)}
@@ -302,6 +349,40 @@
 	}
 	.tf {
 		margin-bottom: 8px;
+	}
+	.row.cur {
+		font-weight: 700;
+	}
+	.newf {
+		display: flex;
+		gap: 8px;
+		margin-top: 12px;
+	}
+	.newf input {
+		flex: 1;
+		min-width: 0;
+		min-height: 44px;
+		padding: 0 12px;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+		font-size: 16px;
+	}
+	.newf button {
+		min-height: 44px;
+		padding: 0 12px;
+		border: none;
+		border-radius: 12px;
+		background: var(--text);
+		color: var(--bg);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.newf button:disabled {
+		opacity: 0.5;
 	}
 	.text {
 		white-space: pre-wrap;

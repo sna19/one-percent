@@ -3,9 +3,9 @@ import { eq } from 'drizzle-orm';
 import { openDb } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { goals, planItems, practices } from './schema.js';
-import { closeItem, createItem, dayChoices, editItem, listInbox, openCount, restoreItem, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
+import { createFolder, deleteFolder, moveItems, updateFolder, closeItem, createItem, dayChoices, editItem, listInbox, openCount, restoreItem, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
 import { goalSteps } from './steps.js';
-import { plainToDoc } from '../inbox.js';
+import { plainToDoc, sortFolders, sortItems } from '../inbox.js';
 import { applySource } from './plan.js';
 import { checklistStats } from '../note.js';
 
@@ -101,3 +101,50 @@ describe('inbox (Spec 008)', () => {
 		expect(listInbox(db).history[0].target).toBe(`Дело: ${g.title}`);
 	});
 });
+
+describe('inbox folders (30.11.2026)', () => {
+	it('made, renamed with a picture and a colour, removed — the items stay without a folder', () => {
+		const { db, add } = setup();
+		const f = createFolder(db, { name: '  Инвестиции  ' });
+		expect(f).toMatchObject({ name: 'Инвестиции', imageKind: 'text', color: 'slate' });
+		expect(() => createFolder(db, { name: ' ' })).toThrow();
+		updateFolder(db, f.id, { name: 'Деньги', imageKind: 'emoji', imageValue: '💰', color: 'green' });
+		expect(listInbox(db).folders).toMatchObject([{ id: f.id, name: 'Деньги', imageKind: 'emoji', imageValue: '💰', color: 'green' }]);
+		expect(() => updateFolder(db, f.id, { color: 'red' })).toThrow();
+		expect(() => updateFolder(db, f.id, { imageKind: 'icon', imageValue: 'no-such-icon' })).toThrow();
+		const a = add('мысль');
+		const before = listInbox(db).open[0].updatedAt;
+		expect(moveItems(db, [a.id], f.id)).toBe(1);
+		// moving is not a change of the thought
+		expect(listInbox(db).open[0]).toMatchObject({ folderId: f.id, updatedAt: before });
+		expect(() => moveItems(db, [a.id], 999)).toThrow();
+		deleteFolder(db, f.id);
+		expect(listInbox(db)).toMatchObject({ folders: [], open: [{ folderId: null }] });
+	});
+
+	it('a thought is written straight into a folder; into a deleted one — without a folder', () => {
+		const { db } = setup();
+		const f = createFolder(db, { name: 'Идеи' });
+		const w = (id: string, folderId: unknown) => createItem(db, { clientId: id, text: plainToDoc('x'), createdAt: new Date().toISOString(), folderId });
+		expect(w('client-a-xxxx', f.id).folderId).toBe(f.id);
+		expect(w('client-b-xxxx', 999).folderId).toBeNull();
+		expect(w('client-c-xxxx', undefined).folderId).toBeNull();
+		expect(moveItems(db, [], f.id)).toBe(0);
+	});
+
+	it('order: newest, changed, by name — items and folders alike', () => {
+		const at = (d: number) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000Z`;
+		const item = (id: number, text: string, created: number, updated: number, folderId: number | null = null) => ({ id, clientId: `c${id}`, text: plainToDoc(text), createdAt: at(created), updatedAt: at(updated), status: 'open' as const, closedAt: null, target: null, folderId });
+		const items = [item(1, 'Яблоко', 1, 9, 10), item(2, 'арбуз', 3, 3, 11), item(3, 'Банан 10', 2, 5), item(4, 'банан 9', 4, 4)];
+		expect(sortItems(items, 'created').map((i) => i.id)).toEqual([4, 2, 3, 1]);
+		expect(sortItems(items, 'updated').map((i) => i.id)).toEqual([1, 3, 4, 2]);
+		expect(sortItems(items, 'name').map((i) => i.id)).toEqual([2, 4, 3, 1]);
+		const folder = (id: number, name: string, d: number) => ({ id, name, imageKind: 'text' as const, imageValue: '', color: 'slate', createdAt: at(d), updatedAt: at(d) });
+		const folders = [folder(10, 'Работа', 2), folder(11, 'Дом', 6)];
+		expect(sortFolders(folders, items, 'name').map((f) => f.id)).toEqual([11, 10]);
+		expect(sortFolders(folders, items, 'created').map((f) => f.id)).toEqual([11, 10]);
+		// the newest change inside: «Работа» has an item changed on the 9th
+		expect(sortFolders(folders, items, 'updated').map((f) => f.id)).toEqual([10, 11]);
+	});
+});
+

@@ -40,6 +40,8 @@ export interface InboxWrite {
 	clientId: string;
 	text: NoteDoc;
 	createdAt: string;
+	/** the folder it was written in (30.11.2026); absent — without one */
+	folderId?: number | null;
 }
 export const enqueueInbox = (w: InboxWrite) => set(w.clientId, w, inboxQueue);
 export const dropInbox = (clientId: string) => del(clientId, inboxQueue).catch(() => {});

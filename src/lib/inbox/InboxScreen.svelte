@@ -1,5 +1,18 @@
 <script lang="ts">
-	import { ageDays, docToPlain, type InboxItemView } from '../inbox.js';
+	import { onMount } from 'svelte';
+	import ListIcon from '@lucide/svelte/icons/list';
+	import FolderTree from '@lucide/svelte/icons/folder-tree';
+	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+	import FolderPlus from '@lucide/svelte/icons/folder-plus';
+	import FolderIcon from '@lucide/svelte/icons/folder';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import GoalImage from '../GoalImage.svelte';
+	import GoalImagePicker from '../GoalImagePicker.svelte';
+	import { palette, paletteKeys } from '../palette.js';
+	import { ageDays, docToPlain, firstLineOf, INBOX_SORTS, sortFolders, sortItems, type InboxFolderView, type InboxItemView, type InboxSort } from '../inbox.js';
 	import { appNum } from '../appSettings.svelte.js';
 	import type { PracticeView } from '../types.js';
 	import type { DateStr } from '../dates.js';
@@ -9,6 +22,9 @@
 	/**
 	 * Spec 008 — «Входящие»: a field on top to write, the items newest first, a tap opens one for sorting,
 	 * a swipe left removes, right marks done. Nothing is done from here — only sorted.
+	 * 30.11.2026 — folders: the thoughts are grouped. Three looks at them — a plain list, a tree of folders, the
+	 * folders as tiles; a folder is entered, and a thought written there lies in it. A row is put into a folder
+	 * from its sheet, or dragged with the mouse onto a folder.
 	 */
 	interface Props {
 		practices: PracticeView[];
@@ -24,10 +40,119 @@
 	let showHistory = $state(false);
 	const now = $derived(new Date(`${today}T23:59:59`));
 
+	// ── folders ─────────────────────────────────────────────────────────────
+	type View = 'list' | 'tree' | 'folders';
+	const VIEWS: [View, string, typeof ListIcon][] = [
+		['list', 'Списком', ListIcon],
+		['tree', 'Деревом', FolderTree],
+		['folders', 'Папками', LayoutGrid]
+	];
+	let view = $state<View>('list');
+	let sort = $state<InboxSort>('created');
+	let folded = $state<Record<string, boolean>>({});
+	/** the folder in the form: id null — a new one */
+	let form = $state<{ id: number | null; name: string; imageKind: 'icon' | 'emoji' | 'text'; imageValue: string; color: string } | null>(null);
+	let picking = $state(false);
+	let formError = $state<string | null>(null);
+	let mouse = $state(false);
+	let dragId = $state<number | null>(null);
+	let over = $state<number | 'none' | null>(null);
+
+	const keep = (k: string, v: unknown) => {
+		try {
+			localStorage.setItem(k, JSON.stringify(v));
+		} catch {
+			/* ignore */
+		}
+	};
+	onMount(() => {
+		try {
+			const v = JSON.parse(localStorage.getItem('inbox-view') ?? 'null');
+			if (VIEWS.some((x) => x[0] === v)) view = v;
+			const so = JSON.parse(localStorage.getItem('inbox-sort') ?? 'null');
+			if (INBOX_SORTS.some((x) => x[0] === so)) sort = so;
+			folded = JSON.parse(localStorage.getItem('inbox-folded') ?? '{}') ?? {};
+		} catch {
+			/* ignore */
+		}
+		mouse = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+	});
+
+	const folders = $derived(sortFolders(inbox.folders, inbox.open, sort));
+	const folderOf = (i: InboxItemView) => inbox.folders.find((f) => f.id === i.folderId) ?? null;
+	const itemsOf = (id: number) => sortItems(inbox.open.filter((i) => i.folderId === id), sort);
+	const loose = $derived(sortItems(inbox.open.filter((i) => !folderOf(i)), sort));
+	/** the folder the screen is in; a deleted one drops back to all */
+	const cur = $derived(inbox.current === 'none' ? 'none' : (inbox.folders.find((f) => f.id === inbox.current) ?? null));
+	const shown = $derived(cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(inbox.open, sort));
+
+	function setView(v: View) {
+		view = v;
+		inbox.current = null;
+		keep('inbox-view', v);
+	}
+	function fold(k: string) {
+		folded[k] = !folded[k];
+		keep('inbox-folded', folded);
+	}
+	function edit(f: InboxFolderView | null) {
+		form = f ? { id: f.id, name: f.name, imageKind: f.imageKind, imageValue: f.imageValue, color: f.color } : { id: null, name: '', imageKind: 'text', imageValue: '', color: 'slate' };
+		formError = null;
+	}
+	async function saveFolder() {
+		if (!form) return;
+		const { id, ...fields } = form;
+		try {
+			const r = await inbox.act(id ? { action: 'folderEdit', id, ...fields } : { action: 'folderCreate', ...fields });
+			await inbox.load();
+			// a new folder is entered at once: the next thought goes into it
+			if (!id) inbox.current = (r.folder as InboxFolderView).id;
+			form = null;
+		} catch (e) {
+			formError = (e as Error).message;
+		}
+	}
+	async function removeFolder() {
+		if (!form?.id) return;
+		const n = inbox.open.filter((i) => i.folderId === form!.id).length;
+		if (!confirm(`Удалить папку «${form.name}»?${n ? ` Записи (${n}) останутся — без папки.` : ''}`)) return;
+		try {
+			await inbox.act({ action: 'folderDelete', id: form.id });
+			if (inbox.current === form.id) inbox.current = null;
+			form = null;
+			await inbox.load();
+		} catch (e) {
+			formError = (e as Error).message;
+		}
+	}
+
+	// a mouse drags a row onto a folder; a finger has the swipes and moves it from the row's sheet
+	function dragStart(e: DragEvent, i: InboxItemView) {
+		if (i.id === null) return e.preventDefault();
+		swipe = null;
+		e.dataTransfer?.setData('text/plain', String(i.id));
+		if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+		const id = i.id;
+		setTimeout(() => (dragId = id));
+	}
+	function dragOver(e: DragEvent, target: number | 'none') {
+		if (dragId === null) return;
+		e.preventDefault();
+		over = target;
+	}
+	function drop(e: DragEvent, target: number | 'none') {
+		e.preventDefault();
+		const i = inbox.open.find((x) => x.id === dragId);
+		dragId = null;
+		over = null;
+		const to = target === 'none' ? null : target;
+		if (i && (i.folderId ?? null) !== to) inbox.move([i], to);
+	}
+
 	async function save() {
 		const t = draft;
 		draft = '';
-		await inbox.add(t);
+		await inbox.add(t, cur && cur !== 'none' ? cur.id : null);
 	}
 	function keydown(e: KeyboardEvent) {
 		if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -46,13 +171,15 @@
 		return fmtDay.format(d);
 	}
 	/** The first paragraph whole (the rest is seen when the item is opened). */
-	const firstPara = (i: InboxItemView) => docToPlain(i.text).split('\n').find((l) => l.trim()) ?? '';
+	const firstPara = firstLineOf;
 	const more = (i: InboxItemView) => docToPlain(i.text).split('\n').filter((l) => l.trim()).length > 1;
 
 	// swipe: left → «Удалить», right → «Сделано»
 	let swipe = $state<{ key: string; x0: number; y0: number; dx: number; locked: boolean } | null>(null);
 	let swiped = false;
 	function down(e: PointerEvent, i: InboxItemView) {
+		// with a mouse the row is dragged onto a folder; «Сделано» and «Удалить» are in its sheet
+		if (e.pointerType === 'mouse' && mouse) return;
 		swipe = { key: i.clientId, x0: e.clientX, y0: e.clientY, dx: 0, locked: false };
 		swiped = false;
 	}
@@ -94,43 +221,136 @@
 	}
 </script>
 
+{#snippet row(i: InboxItemView, chip: boolean)}
+	{@const dx = swipe?.key === i.clientId ? swipe.dx : 0}
+	{@const age = ageDays(i.createdAt, now)}
+	{@const f = chip ? folderOf(i) : null}
+	<li class="slot">
+		<span class="under left" class:shown={dx > 0}>Сделано</span>
+		<span class="under right" class:shown={dx < 0}>Удалить</span>
+		<button
+			class="item"
+			style="transform: translateX({dx}px)"
+			draggable={mouse && i.id !== null}
+			ondragstart={(e) => dragStart(e, i)}
+			ondragend={() => ((dragId = null), (over = null))}
+			onpointerdown={(e) => down(e, i)}
+			onpointermove={move}
+			onpointerup={() => up(i)}
+			onpointercancel={() => (swipe = null)}
+			onclick={() => tap(i)}
+		>
+			<span class="t">{firstPara(i)}{#if more(i)}<span class="more"> …</span>{/if}</span>
+			<span class="meta">
+				{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}
+				{when(sort === 'updated' ? i.updatedAt : i.createdAt)}{#if sort === 'updated' && i.updatedAt !== i.createdAt}{' · изм.'}{/if}
+				{#if i.pending}· не отправлено{/if}
+				{#if age >= appNum('stale_days')}<span class="stale">{Math.floor(age / 7)} нед</span>{/if}
+			</span>
+		</button>
+	</li>
+{/snippet}
+
+{#snippet rows(list: InboxItemView[], chip: boolean)}
+	<ul class="items">
+		{#each list as i (i.clientId)}{@render row(i, chip)}{/each}
+	</ul>
+{/snippet}
+
 <div class="write">
-	<textarea bind:value={draft} onkeydown={keydown} rows="2" placeholder="Записать мысль…" aria-label="Новая запись"></textarea>
+	<textarea bind:value={draft} onkeydown={keydown} rows="2" placeholder={cur && cur !== 'none' ? `Записать мысль в «${cur.name}»…` : 'Записать мысль…'} aria-label="Новая запись"></textarea>
 	{#if draft.trim()}<button class="save" onclick={save}>Готово</button>{/if}
 </div>
 
 {#if inbox.error}<p class="error" role="alert">{inbox.error}</p>{/if}
 
-{#if inbox.open.length}
-	<ul class="items">
-		{#each inbox.open as i (i.clientId)}
-			{@const dx = swipe?.key === i.clientId ? swipe.dx : 0}
-			{@const age = ageDays(i.createdAt, now)}
-			<li class="slot">
-				<span class="under left" class:shown={dx > 0}>Сделано</span>
-				<span class="under right" class:shown={dx < 0}>Удалить</span>
-				<button
-					class="item"
-					style="transform: translateX({dx}px)"
-					onpointerdown={(e) => down(e, i)}
-					onpointermove={move}
-					onpointerup={() => up(i)}
-					onpointercancel={() => (swipe = null)}
-					onclick={() => tap(i)}
-				>
-					<span class="t">{firstPara(i)}{#if more(i)}<span class="more"> …</span>{/if}</span>
-					<span class="meta">
-						{when(i.createdAt)}
-						{#if i.pending}· не отправлено{/if}
-						{#if age >= appNum('stale_days')}<span class="stale">{Math.floor(age / 7)} нед</span>{/if}
-					</span>
+<div class="bar">
+	<div class="seg" role="radiogroup" aria-label="Вид">
+		{#each VIEWS as [v, label, Icon] (v)}
+			<button role="radio" aria-checked={view === v} class:on={view === v} aria-label={label} title={label} onclick={() => setView(v)}><Icon size={18} /></button>
+		{/each}
+	</div>
+	<select aria-label="Порядок" value={sort} onchange={(e) => ((sort = e.currentTarget.value as InboxSort), keep('inbox-sort', sort))}>
+		{#each INBOX_SORTS as [k, t] (k)}<option value={k}>{t}</option>{/each}
+	</select>
+	<span class="grow"></span>
+	<button class="tool" aria-label="Новая папка" title="Новая папка" onclick={() => edit(null)}><FolderPlus size={18} /></button>
+</div>
+
+{#if cur}
+	<!-- inside a folder: the way back, its name, its menu; a row dragged onto «Все» leaves the folder -->
+	<div class="crumb">
+		<button class="back" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (inbox.current = null)}><ChevronLeft size={18} />Все</button>
+		{#if cur === 'none'}
+			<span class="name"><FolderIcon size={18} /> Без папки</span>
+		{:else}
+			<span class="name"><GoalImage kind={cur.imageKind} value={cur.imageValue} color={cur.color} title={cur.name} size={22} /> {cur.name}</span>
+			<button class="tool" aria-label="Папка: название, образ, удалить" onclick={() => edit(cur)}><Ellipsis size={18} /></button>
+		{/if}
+	</div>
+	{#if shown.length}
+		{@render rows(shown, false)}
+	{:else}
+		<p class="empty">В папке пусто. Запиши мысль — она ляжет сюда.</p>
+	{/if}
+{:else if view === 'folders'}
+	<ul class="tiles">
+		{#each folders as f (f.id)}
+			{@const n = inbox.open.filter((i) => i.folderId === f.id).length}
+			<li>
+				<button class="tile" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} onclick={() => (inbox.current = f.id)}>
+					<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={40} />
+					<span class="tn">{f.name}</span>
+					<span class="meta">{n || 'пусто'}</span>
 				</button>
 			</li>
 		{/each}
+		{#if loose.length || folders.length}
+			<li>
+				<button class="tile" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (inbox.current = 'none')}>
+					<span class="plain"><FolderIcon size={22} /></span>
+					<span class="tn">Без папки</span>
+					<span class="meta">{loose.length || 'пусто'}</span>
+				</button>
+			</li>
+		{/if}
+		<li>
+			<button class="tile new" onclick={() => edit(null)}><span class="plain"><FolderPlus size={22} /></span><span class="tn">Новая папка</span></button>
+		</li>
 	</ul>
-	<p class="hint">Тап — разобрать. Свайп вправо — сделано, влево — удалить.</p>
+{:else if view === 'tree' && folders.length}
+	{#each folders as f (f.id)}
+		{@const list = itemsOf(f.id)}
+		<section class="branch" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} aria-label={f.name}>
+			<div class="bhead">
+				<button class="bfold" aria-expanded={!folded[f.id]} aria-label="{folded[f.id] ? 'Раскрыть' : 'Свернуть'}: {f.name}" onclick={() => fold(String(f.id))}>
+					{#if folded[f.id]}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
+				</button>
+				<button class="bname" onclick={() => (inbox.current = f.id)}>
+					<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={22} />
+					<b>{f.name}</b><span class="meta">{list.length}</span>
+				</button>
+				<button class="tool" aria-label="{f.name}: название, образ, удалить" onclick={() => edit(f)}><Ellipsis size={18} /></button>
+			</div>
+			{#if !folded[f.id] && list.length}<div class="bbody">{@render rows(list, false)}</div>{/if}
+		</section>
+	{/each}
+	<section class="branch" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} aria-label="Без папки">
+		<div class="bhead">
+			<button class="bfold" aria-expanded={!folded.none} aria-label="{folded.none ? 'Раскрыть' : 'Свернуть'}: без папки" onclick={() => fold('none')}>
+				{#if folded.none}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
+			</button>
+			<button class="bname" onclick={() => (inbox.current = 'none')}><span class="plain small"><FolderIcon size={16} /></span><b>Без папки</b><span class="meta">{loose.length}</span></button>
+		</div>
+		{#if !folded.none && loose.length}<div class="bbody">{@render rows(loose, false)}</div>{/if}
+	</section>
+{:else if inbox.open.length}
+	{@render rows(shown, true)}
 {:else}
 	<p class="empty">Входящие пусты. Запиши мысль — разберёшь потом.</p>
+{/if}
+{#if inbox.open.length}
+	<p class="hint">Тап — разобрать или переложить в папку. {mouse ? 'Мышкой запись перетаскивается на папку.' : 'Свайп вправо — сделано, влево — удалить.'}</p>
 {/if}
 
 {#if inbox.history.length}
@@ -151,6 +371,38 @@
 
 {#if reviewNext}
 	<a class="next" href="/review?from=week">Дальше — итоги недели →</a>
+{/if}
+
+{#if form}
+	{@const f = form}
+	<div class="backdrop" role="presentation" onclick={() => (form = null)}></div>
+	<div class="sheet" role="dialog" aria-label={f.id ? 'Папка' : 'Новая папка'}>
+		<header><span class="title">{f.id ? 'Папка' : 'Новая папка'}</span><button class="done" onclick={() => (form = null)}>Отмена</button></header>
+		<div class="frow">
+			<button class="pic" aria-label="Образ папки" onclick={() => (picking = true)}><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name || 'П'} size={48} /></button>
+			<!-- svelte-ignore a11y_autofocus -->
+			<input bind:value={f.name} maxlength="60" placeholder="Название папки" aria-label="Название папки" autofocus={!f.id} onkeydown={(e) => e.key === 'Enter' && f.name.trim() && saveFolder()} />
+		</div>
+		<div class="colors" role="radiogroup" aria-label="Цвет">
+			{#each paletteKeys as k (k)}
+				<button role="radio" aria-checked={f.color === k} class:on={f.color === k} style="--c:{palette[k].light}" aria-label={palette[k].name} onclick={() => (f.color = k)}></button>
+			{/each}
+		</div>
+		{#if formError}<p class="error" role="alert">{formError}</p>{/if}
+		<button class="primary" disabled={!f.name.trim()} onclick={saveFolder}>{f.id ? 'Сохранить' : 'Создать и войти'}</button>
+		{#if f.id}<button class="quiet" onclick={removeFolder}>Удалить папку</button>{/if}
+	</div>
+	{#if picking}
+		<GoalImagePicker
+			heading="Образ папки"
+			kind={f.imageKind}
+			value={f.imageValue}
+			color={f.color}
+			title={f.name || 'П'}
+			onPick={(k, v) => ((f.imageKind = k), (f.imageValue = v), (picking = false))}
+			onClose={() => (picking = false)}
+		/>
+	{/if}
 {/if}
 
 {#if openItem}
@@ -186,6 +438,294 @@
 		font: inherit;
 		font-weight: 600;
 		cursor: pointer;
+	}
+	.bar {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 0 10px;
+	}
+	.seg {
+		display: flex;
+		gap: 2px;
+		padding: 2px;
+		border-radius: 10px;
+		background: var(--surface);
+	}
+	.seg button,
+	.tool {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 36px;
+		border: none;
+		border-radius: 8px;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.seg button.on {
+		background: var(--bg);
+		color: var(--text);
+	}
+	.bar select {
+		min-height: 36px;
+		padding: 0 8px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		font-size: 14px;
+	}
+	.grow {
+		flex: 1;
+	}
+	.bar .tool {
+		background: var(--surface);
+		color: var(--text);
+	}
+	.crumb {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 0 10px;
+	}
+	.back {
+		display: inline-flex;
+		align-items: center;
+		min-height: 36px;
+		padding: 0 10px 0 4px;
+		border: none;
+		border-radius: 10px;
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		cursor: pointer;
+	}
+	.name {
+		flex: 1;
+		min-width: 0;
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		font-weight: 600;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.over {
+		outline: 2px dashed var(--text);
+		outline-offset: 2px;
+	}
+	.tiles {
+		list-style: none;
+		margin: 0 0 12px;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+		gap: 8px;
+	}
+	.tile {
+		width: 100%;
+		min-height: 108px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 10px 6px;
+		border: none;
+		border-radius: 12px;
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		cursor: pointer;
+	}
+	.tile.new {
+		background: none;
+		border: 1px dashed var(--line);
+		color: var(--muted);
+	}
+	.tn {
+		max-width: 100%;
+		font-size: 14px;
+		font-weight: 600;
+		text-align: center;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	.plain {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 10px;
+		background: var(--bg);
+		color: var(--muted);
+	}
+	.plain.small {
+		width: 22px;
+		height: 22px;
+		border-radius: 6px;
+	}
+	.branch {
+		margin-bottom: 8px;
+		border-radius: 12px;
+	}
+	.bhead {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.bfold {
+		flex: none;
+		width: 32px;
+		height: 40px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		border: none;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.bname {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 40px;
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.bname b {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* the folder's items hang under it on a line, as a tree's branch */
+	.bbody {
+		margin-left: 15px;
+		padding-left: 12px;
+		border-left: 2px solid var(--line);
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-right: 6px;
+		vertical-align: middle;
+	}
+	.backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 20;
+		background: rgb(0 0 0 / 0.35);
+	}
+	.sheet {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 21;
+		max-width: 560px;
+		margin: 0 auto;
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		background: var(--surface);
+		border-radius: 16px 16px 0 0;
+		padding: 6px 16px calc(env(safe-area-inset-bottom) + 16px);
+		box-shadow: 0 -10px 30px rgb(0 0 0 / 0.2);
+	}
+	.sheet header {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		min-height: 44px;
+	}
+	.title {
+		font-weight: 700;
+	}
+	.done,
+	.quiet {
+		border: none;
+		background: none;
+		color: var(--text);
+		font: inherit;
+		cursor: pointer;
+	}
+	.quiet {
+		min-height: 44px;
+		color: var(--muted);
+	}
+	.frow {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+	.pic {
+		flex: none;
+		padding: 0;
+		border: none;
+		background: none;
+		cursor: pointer;
+	}
+	.frow input {
+		flex: 1;
+		min-width: 0;
+		min-height: 44px;
+		padding: 0 12px;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+		font-size: 16px;
+	}
+	.colors {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+	.colors button {
+		width: 30px;
+		height: 30px;
+		border: 2px solid transparent;
+		border-radius: 50%;
+		background: var(--c);
+		background-clip: padding-box;
+		cursor: pointer;
+	}
+	.colors button.on {
+		border-color: var(--text);
+		box-shadow: inset 0 0 0 2px var(--surface);
+	}
+	.primary {
+		min-height: 46px;
+		border: none;
+		border-radius: 12px;
+		background: var(--text);
+		color: var(--bg);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.primary:disabled {
+		opacity: 0.5;
 	}
 	.items {
 		list-style: none;

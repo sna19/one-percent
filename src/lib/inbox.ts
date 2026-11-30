@@ -14,8 +14,56 @@ export interface InboxItemView {
 	status: InboxStatus;
 	closedAt: string | null;
 	target: string | null;
+	/** the folder it lies in; null or absent — without one */
+	folderId?: number | null;
 	/** only on the device: written offline, not on the server yet */
 	pending?: boolean;
+}
+
+export interface InboxFolderView {
+	id: number;
+	name: string;
+	imageKind: 'icon' | 'emoji' | 'text';
+	imageValue: string;
+	color: string;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export type InboxSort = 'created' | 'updated' | 'name';
+export const INBOX_SORTS: [InboxSort, string][] = [
+	['created', 'Новые'],
+	['updated', 'Изменённые'],
+	['name', 'По имени']
+];
+
+/** The first non-empty line of an item — what its row shows and what «по имени» sorts by */
+export function firstLineOf(i: InboxItemView): string {
+	return docToPlain(i.text).split('\n').find((l) => l.trim())?.trim() ?? '';
+}
+
+const byName = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
+
+/** Items in the chosen order: newest written, newest changed, or by the first line */
+export function sortItems(items: InboxItemView[], sort: InboxSort): InboxItemView[] {
+	const a = [...items];
+	if (sort === 'name') return a.sort((x, y) => byName.compare(firstLineOf(x), firstLineOf(y)) || y.createdAt.localeCompare(x.createdAt));
+	const k = sort === 'updated' ? 'updatedAt' : 'createdAt';
+	return a.sort((x, y) => y[k].localeCompare(x[k]) || y.createdAt.localeCompare(x.createdAt));
+}
+
+/**
+ * Folders in the same order: by name; by when they were made; or by the last change inside — the folder's own
+ * or its newest item's.
+ */
+export function sortFolders(folders: InboxFolderView[], items: InboxItemView[], sort: InboxSort): InboxFolderView[] {
+	const a = [...folders];
+	if (sort === 'name') return a.sort((x, y) => byName.compare(x.name, y.name));
+	if (sort === 'created') return a.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+	const last = new Map<number, string>();
+	for (const f of folders) last.set(f.id, f.updatedAt);
+	for (const i of items) if (i.folderId && last.has(i.folderId) && i.updatedAt > last.get(i.folderId)!) last.set(i.folderId, i.updatedAt);
+	return a.sort((x, y) => last.get(y.id)!.localeCompare(last.get(x.id)!));
 }
 
 /** History keeps closed and sorted items for 30 days. */

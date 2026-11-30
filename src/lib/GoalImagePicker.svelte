@@ -10,8 +10,10 @@
 		title: string;
 		onPick: (kind: 'icon' | 'emoji' | 'text', value: string) => void;
 		onClose: () => void;
+		/** the sheet's name: a folder of the inbox takes its picture here too */
+		heading?: string;
 	}
-	let { kind, value, color, title, onPick, onClose }: Props = $props();
+	let { kind, value, color, title, onPick, onClose, heading = 'Образ цели' }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	let tab = $state<'icon' | 'emoji' | 'text'>(kind);
@@ -34,9 +36,9 @@
 </script>
 
 <div class="backdrop" role="presentation" onclick={onClose}></div>
-<div class="sheet" role="dialog" aria-label="Образ цели">
+<div class="sheet" role="dialog" aria-label={heading}>
 	<header>
-		<span class="title">Образ цели</span>
+		<span class="title">{heading}</span>
 		<button class="done" onclick={onClose}>Готово</button>
 	</header>
 	<div class="seg" role="tablist">

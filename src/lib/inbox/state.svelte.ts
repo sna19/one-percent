@@ -1,5 +1,5 @@
 import { cacheInbox, cachedInbox, dropInbox, enqueueInbox, flush, pendingInbox } from '../store.js';
-import { plainToDoc, type InboxItemView } from '../inbox.js';
+import { plainToDoc, type InboxFolderView, type InboxItemView } from '../inbox.js';
 import type { DateStr } from '../dates.js';
 
 /** What sorting needs from the server: the days offered, what is planned on them, goals and categories. */
@@ -25,6 +25,9 @@ function newId(): string {
 class Inbox {
 	open = $state<InboxItemView[]>([]);
 	history = $state<InboxItemView[]>([]);
+	folders = $state<InboxFolderView[]>([]);
+	/** the folder the screen is in: a folder's id, 'none' — «Без папки», null — all (kept while the app is open) */
+	current = $state<number | 'none' | null>(null);
 	sort = $state<SortData | null>(null);
 	error = $state<string | null>(null);
 	/** a short «Во входящих» / «Разобрано» line at the bottom of the screen */
@@ -63,6 +66,7 @@ class Inbox {
 			const d = await r.json();
 			this.open = await this.withPending(d.open);
 			this.history = d.history;
+			this.folders = d.folders ?? [];
 			this.sort = { days: d.days, planned: d.planned, categories: d.categories, goals: d.goals };
 			this.error = null;
 			await cacheInbox(d.open);
@@ -72,11 +76,12 @@ class Inbox {
 	}
 
 	/** Quick capture: into the list at once, then the queue, then the server when there is network. */
-	async add(text: string) {
+	async add(text: string, folderId: number | null = null) {
 		if (!text.trim()) return;
-		const w = { clientId: newId(), text: plainToDoc(text), createdAt: new Date().toISOString() };
+		const w = { clientId: newId(), text: plainToDoc(text), createdAt: new Date().toISOString(), folderId };
 		this.open = [{ id: null, ...w, updatedAt: w.createdAt, status: 'open', closedAt: null, target: null, pending: true }, ...this.open];
-		this.say('Во входящих');
+		const f = this.folders.find((x) => x.id === folderId);
+		this.say(f ? `В папке «${f.name}»` : 'Во входящих');
 		await enqueueInbox(w);
 		await this.load();
 	}
@@ -94,6 +99,22 @@ class Inbox {
 			throw Object.assign(new Error(msg), { status: r.status });
 		}
 		return r.json();
+	}
+
+	/** Into a folder or out of any: at once on the screen, then on the server. Offline writes wait for the network. */
+	async move(items: InboxItemView[], folderId: number | null) {
+		const ids = items.filter((i) => i.id !== null).map((i) => i.id!);
+		if (!ids.length) return (this.error = 'Запись ещё не отправлена: переложить её можно, когда будет связь');
+		const set = new Set(ids);
+		this.open = this.open.map((i) => (i.id !== null && set.has(i.id) ? { ...i, folderId } : i));
+		try {
+			await this.act({ action: 'move', ids, folderId });
+			const f = this.folders.find((x) => x.id === folderId);
+			this.say(f ? `В папке «${f.name}»` : 'Без папки');
+		} catch (e) {
+			this.error = (e as Error).message;
+		}
+		await this.load();
 	}
 
 	/** «Сделано» / «Удалить» — also from a swipe. A write still waiting offline can only be removed. */

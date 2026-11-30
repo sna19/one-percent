@@ -4,7 +4,11 @@ import { appendTask, docToPlain, splitDoc, type InboxItemView } from '../inbox.j
 import { setting } from './appSettings.js';
 import { isNoteDoc, isEmptyNote, NOTE_MAX, sanitizeLinks, type NoteDoc } from '../note.js';
 import type { Db } from './db.js';
-import { planItems, practices, goals, weekPlans, inboxItems } from './schema.js';
+import { planItems, practices, goals, weekPlans, inboxItems, inboxFolders } from './schema.js';
+import { asc, inArray } from 'drizzle-orm';
+import { GOAL_ICON_NAMES } from '../goalIconNames.js';
+import { palette } from '../palette.js';
+import type { InboxFolderView } from '../inbox.js';
 import { InputError, createGoal, createPractice } from './settings.js';
 import { setPlanItem } from './plan.js';
 import { plainToDoc } from '../inbox.js';
@@ -23,7 +27,8 @@ const view = (r: Row): InboxItemView => ({
 	updatedAt: r.updatedAt,
 	status: r.status,
 	closedAt: r.closedAt,
-	target: r.target
+	target: r.target,
+	folderId: r.folderId
 });
 
 function checkText(text: unknown): NoteDoc {
@@ -40,15 +45,86 @@ const iso = (s: unknown, what: string) => {
 };
 
 /** Idempotent by clientId: the offline queue may send the same write twice. */
-export function createItem(db: Db, b: { clientId: unknown; text: unknown; createdAt: unknown }): InboxItemView {
+export function createItem(db: Db, b: { clientId: unknown; text: unknown; createdAt: unknown; folderId?: unknown }): InboxItemView {
 	if (typeof b.clientId !== 'string' || !/^[\w-]{8,64}$/.test(b.clientId)) throw new InputError('Неверный clientId');
 	const doc = checkText(b.text);
 	const at = iso(b.createdAt, 'создания');
 	db.insert(inboxItems)
-		.values({ clientId: b.clientId, text: JSON.stringify(doc), createdAt: at, updatedAt: at })
+		// written into a folder that was deleted meanwhile (an offline write) — it lies without one
+		.values({ clientId: b.clientId, text: JSON.stringify(doc), createdAt: at, updatedAt: at, folderId: folderOrNull(db, b.folderId) })
 		.onConflictDoNothing()
 		.run();
 	return view(db.select().from(inboxItems).where(eq(inboxItems.clientId, b.clientId)).get()!);
+}
+
+// ── folders (30.11.2026) ───────────────────────────────────────────────────
+
+function folderOrNull(db: Db, v: unknown): number | null {
+	if (!Number.isInteger(v)) return null;
+	return db.select({ id: inboxFolders.id }).from(inboxFolders).where(eq(inboxFolders.id, v as number)).get()?.id ?? null;
+}
+
+export function listFolders(db: Db): InboxFolderView[] {
+	return db.select().from(inboxFolders).orderBy(asc(inboxFolders.name), asc(inboxFolders.id)).all();
+}
+
+/** What may be set on a folder: a name; a picture as a goal's (Spec 013 A); a palette colour */
+function folderFields(b: Record<string, unknown>, creating: boolean) {
+	const out: Partial<typeof inboxFolders.$inferInsert> = {};
+	if (b.name !== undefined || creating) {
+		const name = typeof b.name === 'string' ? b.name.trim() : '';
+		if (!name) throw new InputError('Назовите папку');
+		if (name.length > 60) throw new InputError('Название папки — до 60 знаков');
+		out.name = name;
+	}
+	if (b.imageKind !== undefined) {
+		const value = String(b.imageValue ?? '').trim();
+		if (b.imageKind === 'icon') {
+			if (!GOAL_ICON_NAMES.has(value)) throw new InputError('Такой иконки нет в наборе');
+		} else if (b.imageKind === 'emoji') {
+			if (!value || [...value].length > 8) throw new InputError('Одно эмодзи');
+		} else if (b.imageKind === 'text') {
+			if ([...value].length > 3) throw new InputError('Текст образа — до трёх символов');
+		} else throw new InputError('Неверный образ');
+		out.imageKind = b.imageKind;
+		out.imageValue = value;
+	}
+	if (b.color !== undefined) {
+		if (typeof b.color !== 'string' || !(b.color in palette)) throw new InputError('Такого цвета нет в палитре');
+		out.color = b.color;
+	}
+	return out;
+}
+
+export function createFolder(db: Db, b: Record<string, unknown>): InboxFolderView {
+	const at = new Date().toISOString();
+	return db.insert(inboxFolders).values({ name: '', ...folderFields(b, true), createdAt: at, updatedAt: at }).returning().get();
+}
+
+export function updateFolder(db: Db, id: number, b: Record<string, unknown>) {
+	if (!folderOrNull(db, id)) throw new InputError('Папка не найдена');
+	db.update(inboxFolders).set({ ...folderFields(b, false), updatedAt: new Date().toISOString() }).where(eq(inboxFolders.id, id)).run();
+}
+
+/** The folder goes, its items stay — without a folder (also the sorted ones in «История») */
+export function deleteFolder(db: Db, id: number) {
+	if (!folderOrNull(db, id)) throw new InputError('Папка не найдена');
+	db.transaction((tx) => {
+		tx.update(inboxItems).set({ folderId: null }).where(eq(inboxItems.folderId, id)).run();
+		tx.delete(inboxFolders).where(eq(inboxFolders.id, id)).run();
+	});
+}
+
+/** Items into a folder, or out of any (null). Moving is not a change of the thought: `updatedAt` stays. */
+export function moveItems(db: Db, ids: unknown, folderId: unknown): number {
+	const list = Array.isArray(ids) ? [...new Set(ids.filter((x) => Number.isInteger(x)))] as number[] : [];
+	if (!list.length) return 0;
+	let target: number | null = null;
+	if (folderId !== null && folderId !== undefined) {
+		target = folderOrNull(db, folderId);
+		if (target === null) throw new InputError('Папка не найдена');
+	}
+	return db.update(inboxItems).set({ folderId: target }).where(inArray(inboxItems.id, list)).run().changes;
 }
 
 /** Open items, newest first; and closed or sorted ones of the last 30 days for «История». */
@@ -61,7 +137,7 @@ export function listInbox(db: Db, now = new Date()) {
 		.where(and(ne(inboxItems.status, 'open'), gte(inboxItems.closedAt, since)))
 		.orderBy(desc(inboxItems.closedAt))
 		.all();
-	return { open: open.map(view), history: history.map(view) };
+	return { open: open.map(view), history: history.map(view), folders: listFolders(db) };
 }
 
 export function openCount(db: Db): number {
