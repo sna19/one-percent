@@ -149,6 +149,53 @@
 		if (i && (i.folderId ?? null) !== to) inbox.move([i], to);
 	}
 
+	// ── «Куда?»: a swipe right throws the row into a folder — one swipe and one tap (owner 30.11.2026) ─────
+	let tossing = $state<InboxItemView | null>(null);
+	let tossName = $state('');
+	let recent = $state<number[]>([]);
+	onMount(() => {
+		try {
+			recent = JSON.parse(localStorage.getItem('inbox-recent-folders') ?? '[]') ?? [];
+		} catch {
+			/* ignore */
+		}
+	});
+	/** the folders to throw into: the ones used last come first, the item's own is left out */
+	const targets = $derived.by(() => {
+		const own = tossing?.folderId ?? null;
+		const rank = (id: number) => (recent.indexOf(id) < 0 ? 999 : recent.indexOf(id));
+		return [...folders].filter((f) => f.id !== own).sort((a, b) => rank(a.id) - rank(b.id));
+	});
+	function toss(i: InboxItemView) {
+		tossing = i;
+		tossName = '';
+		formError = null;
+	}
+	async function tossTo(id: number | null) {
+		const i = tossing;
+		if (!i) return;
+		tossing = null;
+		if (id !== null) {
+			recent = [id, ...recent.filter((x) => x !== id)].slice(0, 20);
+			keep('inbox-recent-folders', recent);
+		}
+		await inbox.move([i], id);
+	}
+	async function tossToNew() {
+		try {
+			const r = await inbox.act({ action: 'folderCreate', name: tossName });
+			await inbox.load();
+			await tossTo((r.folder as InboxFolderView).id);
+		} catch (e) {
+			formError = (e as Error).message;
+		}
+	}
+	function tossDone() {
+		const i = tossing;
+		tossing = null;
+		if (i) inbox.close(i, 'done');
+	}
+
 	async function save() {
 		const t = draft;
 		draft = '';
@@ -202,7 +249,7 @@
 		swiped = swipe.locked;
 		swipe = null;
 		if (dx < -90) inbox.close(i, 'delete');
-		else if (dx > 90) inbox.close(i, 'done');
+		else if (dx > 90) toss(i);
 	}
 	function tap(i: InboxItemView) {
 		if (swiped) return;
@@ -226,7 +273,7 @@
 	{@const age = ageDays(i.createdAt, now)}
 	{@const f = chip ? folderOf(i) : null}
 	<li class="slot">
-		<span class="under left" class:shown={dx > 0}>Сделано</span>
+		<span class="under left" class:shown={dx > 0}>В папку…</span>
 		<span class="under right" class:shown={dx < 0}>Удалить</span>
 		<button
 			class="item"
@@ -350,7 +397,7 @@
 	<p class="empty">Входящие пусты. Запиши мысль — разберёшь потом.</p>
 {/if}
 {#if inbox.open.length}
-	<p class="hint">Тап — разобрать или переложить в папку. {mouse ? 'Мышкой запись перетаскивается на папку.' : 'Свайп вправо — сделано, влево — удалить.'}</p>
+	<p class="hint">Тап — разобрать или переложить в папку. {mouse ? 'Мышкой запись перетаскивается на папку.' : 'Свайп вправо — в папку или «сделано», влево — удалить.'}</p>
 {/if}
 
 {#if inbox.history.length}
@@ -371,6 +418,26 @@
 
 {#if reviewNext}
 	<a class="next" href="/review?from=week">Дальше — итоги недели →</a>
+{/if}
+
+{#if tossing}
+	{@const t = tossing}
+	<div class="backdrop" role="presentation" onclick={() => (tossing = null)}></div>
+	<div class="sheet" role="dialog" aria-label="Куда?">
+		<header><span class="title one">{firstPara(t)}</span><button class="done" onclick={() => (tossing = null)}>Отмена</button></header>
+		<div class="where">
+			{#each targets as f (f.id)}
+				<button onclick={() => tossTo(f.id)}><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={22} /><span>{f.name}</span></button>
+			{/each}
+			{#if folderOf(t)}<button onclick={() => tossTo(null)}><span class="plain small"><FolderIcon size={16} /></span><span>Без папки</span></button>{/if}
+		</div>
+		<div class="frow">
+			<input bind:value={tossName} maxlength="60" placeholder="Новая папка…" aria-label="Название новой папки" onkeydown={(e) => e.key === 'Enter' && tossName.trim() && tossToNew()} />
+			{#if tossName.trim()}<button class="primary narrow" onclick={tossToNew}>Создать</button>{/if}
+		</div>
+		{#if formError}<p class="error" role="alert">{formError}</p>{/if}
+		<button class="quiet" onclick={tossDone}>✓ Сделано — убрать из входящих</button>
+	</div>
 {/if}
 
 {#if form}
@@ -671,6 +738,45 @@
 	.quiet {
 		min-height: 44px;
 		color: var(--muted);
+	}
+	.title.one {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* big targets for the thumb: two in a row, the last used first */
+	.where {
+		display: grid;
+		grid-template-columns: repeat(2, 1fr);
+		gap: 8px;
+		max-height: 46vh;
+		overflow-y: auto;
+	}
+	.where button {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 52px;
+		padding: 0 12px;
+		border: none;
+		border-radius: 12px;
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+		font-weight: 600;
+		text-align: left;
+		cursor: pointer;
+	}
+	.where span:last-child {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.primary.narrow {
+		padding: 0 14px;
 	}
 	.frow {
 		display: flex;
