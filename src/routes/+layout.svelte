@@ -130,6 +130,18 @@
 			--ink-slate: #94a3b8;
 			color-scheme: dark;
 		}
+		/* a marker is light in both themes: coloured text on it takes the light theme's darker colours */
+		:global(mark) {
+			--ink-blue: #2f6fdf;
+			--ink-teal: #0f9488;
+			--ink-green: #2a9d4b;
+			--ink-lime: #6b9a12;
+			--ink-amber: #c98a06;
+			--ink-violet: #7c4ddb;
+			--ink-indigo: #4b55c9;
+			--ink-pink: #c2408f;
+			--ink-slate: #5b6878;
+		}
 	}
 	:global(html, body) {
 		margin: 0;

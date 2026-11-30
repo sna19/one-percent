@@ -364,6 +364,35 @@
 		flex: 1 1 auto;
 		max-height: none;
 	}
+	/* on a computer the whole screen is a page: a column of reading width in the middle, not a line across the monitor */
+	.rich.full > :global(*) {
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 760px;
+		align-self: center;
+	}
+	@media (min-width: 900px) {
+		.rich.full {
+			padding-top: 32px;
+			padding-bottom: 32px;
+			background: var(--bg);
+		}
+		.rich.full .full-head {
+			font-size: 20px;
+		}
+		.rich.full .editor {
+			padding: 12px 24px;
+			background: var(--surface);
+		}
+		.rich.full .editor :global(.note-editor) {
+			font-size: 17px;
+			line-height: 1.6;
+		}
+		.rich.full .toolbar,
+		.rich.full .swatches {
+			background: var(--surface);
+		}
+	}
 	.full-head {
 		display: flex;
 		justify-content: space-between;
@@ -397,20 +426,31 @@
 		font-size: 16px;
 		pointer-events: none;
 	}
+	/* buttons of one size, side by side from the left: on a wide screen they stay together, on the phone they wrap */
 	.toolbar {
-		display: grid;
-		grid-template-columns: repeat(7, 1fr);
-		gap: 4px;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px;
 		padding: 4px;
 		border-radius: 10px;
 		background: var(--bg);
 	}
 	.tool {
+		flex: none;
+		width: 44px;
 		min-height: 40px;
+		padding: 0;
 		border: none;
+		cursor: pointer;
 		border-radius: 8px;
 		background: none;
 		font-size: 17px;
+	}
+	/* wider than a phone: all the buttons in one row */
+	@media (min-width: 560px) {
+		.tool {
+			width: 38px;
+		}
 	}
 	.tool.on {
 		background: var(--surface);
