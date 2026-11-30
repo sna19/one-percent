@@ -91,6 +91,21 @@
 		--today: #1d1d1f;
 		--plus-mix: black 28%;
 		--half: 38%;
+		/* colours of notes (noteStyle.ts): the palette's text colours by theme, the markers the same in both */
+		--ink-blue: #2f6fdf;
+		--ink-teal: #0f9488;
+		--ink-green: #2a9d4b;
+		--ink-lime: #6b9a12;
+		--ink-amber: #c98a06;
+		--ink-violet: #7c4ddb;
+		--ink-indigo: #4b55c9;
+		--ink-pink: #c2408f;
+		--ink-slate: #5b6878;
+		--hl-yellow: #f5d76e;
+		--hl-green: #b5e3a1;
+		--hl-blue: #a9d3f7;
+		--hl-pink: #f6b8d6;
+		--hl-violet: #cfc0f5;
 		color-scheme: light;
 	}
 	@media (prefers-color-scheme: dark) {
@@ -104,6 +119,15 @@
 			--today: #f2f2f4;
 			--plus-mix: black 18%;
 			--half: 30%;
+			--ink-blue: #5b93f5;
+			--ink-teal: #2cc2b3;
+			--ink-green: #4cc56f;
+			--ink-lime: #9ccc3a;
+			--ink-amber: #f0b429;
+			--ink-violet: #a184f0;
+			--ink-indigo: #7f88ee;
+			--ink-pink: #e872b8;
+			--ink-slate: #94a3b8;
 			color-scheme: dark;
 		}
 	}

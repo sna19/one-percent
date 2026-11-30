@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { safeHref, type NoteDoc, type NoteNode } from './note.js';
+	import { isInk, markerOf } from './noteStyle.js';
 
 	/**
 	 * Spec 006 — a day note shown on the Today card: read-only, formatting kept, built from the
@@ -30,6 +31,12 @@
 
 	const has = (n: NoteNode, mark: string) => n.marks?.some((m) => m.type === mark) ?? false;
 	const hrefOf = (n: NoteNode) => safeHref(n.marks?.find((m) => m.type === 'link')?.attrs?.href);
+	// colours come from the note as names and are checked here: a note's JSON never becomes a style by itself
+	const inkOf = (n: NoteNode) => {
+		const c = n.marks?.find((m) => m.type === 'ink')?.attrs?.color;
+		return isInk(c) ? c : null;
+	};
+	const markerVar = (n: NoteNode) => `var(--hl-${markerOf(n.marks?.find((m) => m.type === 'highlight')?.attrs?.color)})`;
 </script>
 
 <!-- the text area opens the editor; boxes stop the tap from reaching it -->
@@ -50,6 +57,14 @@
 {#snippet block(n: NoteNode)}
 	{#if n.type === 'paragraph'}
 		<p>{@render inline(n.content)}</p>
+	{:else if n.type === 'heading'}
+		<h3>{@render inline(n.content)}</h3>
+	{:else if n.type === 'orderedList'}
+		<ol start={Number(n.attrs?.start) || 1}>
+			{#each n.content ?? [] as li, i (i)}
+				<li>{#each li.content ?? [] as c, j (j)}{@render block(c)}{/each}</li>
+			{/each}
+		</ol>
 	{:else if n.type === 'bulletList'}
 		<ul>
 			{#each n.content ?? [] as li, i (i)}
@@ -100,7 +115,7 @@
 		>{:else}{@render marked(t)}{/if}
 {/snippet}
 {#snippet marked(t: NoteNode)}
-	{#if has(t, 'highlight')}<mark>{@render bold(t)}</mark>{:else}{@render bold(t)}{/if}
+	{#if has(t, 'highlight')}<mark style:background={markerVar(t)}>{@render bold(t)}</mark>{:else}{@render bold(t)}{/if}
 {/snippet}
 {#snippet bold(t: NoteNode)}
 	{#if has(t, 'bold')}<strong>{@render italic(t)}</strong>{:else}{@render italic(t)}{/if}
@@ -109,7 +124,14 @@
 	{#if has(t, 'italic')}<em>{@render under(t)}</em>{:else}{@render under(t)}{/if}
 {/snippet}
 {#snippet under(t: NoteNode)}
-	{#if has(t, 'underline')}<u>{t.text}</u>{:else}{t.text}{/if}
+	{#if has(t, 'underline')}<u>{@render struck(t)}</u>{:else}{@render struck(t)}{/if}
+{/snippet}
+{#snippet struck(t: NoteNode)}
+	{#if has(t, 'strike')}<s>{@render inked(t)}</s>{:else}{@render inked(t)}{/if}
+{/snippet}
+{#snippet inked(t: NoteNode)}
+	{@const c = inkOf(t)}
+	{#if c}<span style:color="var(--ink-{c})">{t.text}</span>{:else}{t.text}{/if}
 {/snippet}
 
 <style>
@@ -123,9 +145,21 @@
 		margin: 3px 0;
 		min-height: 1em;
 	}
-	ul {
+	ul,
+	ol {
 		margin: 3px 0;
 		padding-left: 18px;
+	}
+	ol {
+		padding-left: 22px;
+	}
+	h3 {
+		margin: 6px 0 2px;
+		font-size: 15px;
+		line-height: 1.3;
+	}
+	.preview h3 {
+		margin: 0;
 	}
 	ul.tasks {
 		list-style: none;

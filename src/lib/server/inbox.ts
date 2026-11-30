@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, ne } from 'drizzle-orm';
 import { addDays, isDateStr, weekStart, type DateStr } from '../dates.js';
-import { appendTask, splitTitle, type InboxItemView } from '../inbox.js';
+import { appendTask, docToPlain, splitDoc, type InboxItemView } from '../inbox.js';
 import { setting } from './appSettings.js';
 import { isNoteDoc, isEmptyNote, NOTE_MAX, sanitizeLinks, type NoteDoc } from '../note.js';
 import type { Db } from './db.js';
@@ -146,13 +146,13 @@ export function toDayNote(db: Db, id: number, practiceId: number, date: DateStr,
 /** «Новая практика»: title = first paragraph, the rest goes to the standing note. Returns the new practice. */
 export function toNewPractice(db: Db, id: number, goalId: number): number {
 	const r = item(db, id);
-	const { title, rest } = splitTitle(JSON.parse(r.text));
+	const { title, rest } = splitDoc(JSON.parse(r.text));
 	let pid = 0;
 	db.transaction((tx) => {
 		const t = tx as unknown as Db;
 		pid = createPractice(t, goalId);
 		t.update(practices)
-			.set({ title: title.slice(0, 200), ...(rest ? { note: JSON.stringify(plainToDoc(rest)), noteUpdatedAt: new Date().toISOString() } : {}) })
+			.set({ title: title.slice(0, 200), ...(rest ? { note: JSON.stringify(rest), noteUpdatedAt: new Date().toISOString() } : {}) })
 			.where(eq(practices.id, pid))
 			.run();
 		close(t, id, 'processed', `Новая практика: ${title.slice(0, 200)}`);
@@ -163,12 +163,12 @@ export function toNewPractice(db: Db, id: number, goalId: number): number {
 /** «Новая цель»: title = first paragraph, the rest goes to «Направление — зачем». Returns the new goal. */
 export function toNewGoal(db: Db, id: number, categoryId: number): number {
 	const r = item(db, id);
-	const { title, rest } = splitTitle(JSON.parse(r.text));
+	const { title, rest } = splitDoc(JSON.parse(r.text));
 	let gid = 0;
 	db.transaction((tx) => {
 		const t = tx as unknown as Db;
 		gid = createGoal(t, categoryId);
-		t.update(goals).set({ title: title.slice(0, 200), direction: rest }).where(eq(goals.id, gid)).run();
+		t.update(goals).set({ title: title.slice(0, 200), direction: rest ? docToPlain(rest) : '' }).where(eq(goals.id, gid)).run();
 		close(t, id, 'processed', `Новая цель: ${title.slice(0, 200)}`);
 	});
 	return gid;
@@ -177,13 +177,13 @@ export function toNewGoal(db: Db, id: number, categoryId: number): number {
 /** #28 «Шаг цели»: title = first paragraph, the rest is the step's note. Returns the step. */
 export function toStep(db: Db, id: number, goalId: number): number {
 	const r = item(db, id);
-	const { title, rest } = splitTitle(JSON.parse(r.text));
+	const { title, rest } = splitDoc(JSON.parse(r.text));
 	const g = db.select().from(goals).where(eq(goals.id, goalId)).get();
 	if (!g) throw new InputError('Цель не найдена');
 	let sid = 0;
 	db.transaction((tx) => {
 		const t = tx as unknown as Db;
-		sid = createStep(t, { goalId, title: title.slice(0, 300), note: rest ? plainToDoc(rest) : null });
+		sid = createStep(t, { goalId, title: title.slice(0, 300), note: rest });
 		close(t, id, 'processed', `Дело: ${g.title}`);
 	});
 	return sid;

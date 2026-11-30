@@ -64,14 +64,45 @@ export function splitTitle(doc: NoteDoc): { title: string; rest: string } {
 }
 
 /**
+ * The same split with the formatting kept (30.11.2026: «Подробно» is a formatted note): the thought is the first
+ * non-empty paragraph as plain text, the rest — the blocks after it as a document of their own, null when empty.
+ * A document that starts with a list has no thought line: all of it is the rest.
+ */
+export function splitDoc(doc: NoteDoc): { title: string; rest: NoteDoc | null } {
+	const nodes = doc.content ?? [];
+	const i = nodes.findIndex((n) => textOf(n).trim() || (n.type !== 'paragraph' && n.type !== 'heading'));
+	if (i < 0) return { title: '', rest: null };
+	const first = nodes[i];
+	const head = first.type === 'paragraph' || first.type === 'heading';
+	const rest = trimBlocks(nodes.slice(head ? i + 1 : i));
+	return { title: head ? textOf(first).replace(/\s+/g, ' ').trim() : '', rest: rest.length ? { type: 'doc', content: rest } : null };
+}
+
+/** The thought and its details back as one document */
+export function joinDoc(title: string, rest: NoteDoc | null): NoteDoc {
+	const head: NoteNode[] = title.trim() ? [{ type: 'paragraph', content: [{ type: 'text', text: title.trim() }] }] : [];
+	return { type: 'doc', content: [...head, ...trimBlocks(rest?.content ?? [])] };
+}
+
+const blank = (n: NoteNode) => (n.type === 'paragraph' || n.type === 'heading') && !textOf(n).trim();
+/** blocks without the empty paragraphs at both ends */
+function trimBlocks(nodes: NoteNode[]): NoteNode[] {
+	let a = 0;
+	let b = nodes.length;
+	while (a < b && blank(nodes[a])) a++;
+	while (b > a && blank(nodes[b - 1])) b--;
+	return nodes.slice(a, b);
+}
+
+/**
  * Appends the item to a note as one checklist item (Spec 008: «пунктом чеклиста»). It joins the checklist
  * at the end of the note, or starts a new one there. Empty paragraphs of the item are dropped.
  */
 export function appendTask(note: NoteDoc | null | undefined, item: NoteDoc): NoteDoc {
-	const paras = lines(item)
-		.map((l) => l.trim())
-		.filter(Boolean)
-		.map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] }));
+	// the item's own blocks, formatting kept; a checklist item starts with a paragraph, so a list or a heading
+	// in front gets the item's first line before it
+	const blocks = (item.content ?? []).filter((n) => !blank(n)).map((n) => (n.type === 'heading' ? { ...n, type: 'paragraph', attrs: undefined } : n));
+	const paras: NoteNode[] = blocks.length && blocks[0].type !== 'paragraph' ? [{ type: 'paragraph' }, ...blocks] : blocks;
 	const task: NoteNode = { type: 'taskItem', attrs: { checked: false }, content: paras.length ? paras : [{ type: 'paragraph' }] };
 	const content = [...(note?.content ?? [])];
 	// a note that is a single empty paragraph counts as empty

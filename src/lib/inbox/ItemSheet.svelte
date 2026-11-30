@@ -7,13 +7,14 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-	import Maximize2 from '@lucide/svelte/icons/maximize-2';
 	import DayIcon from '../DayIcon.svelte';
 	import PracticeTree from '../PracticeTree.svelte';
 	import { colorOf } from '../palette.js';
 	import { treeOfPractices } from '../tree.js';
 	import { dayTitle } from '../today.js';
-	import { docToPlain, plainToDoc, splitTitle, type InboxItemView } from '../inbox.js';
+	import { docToPlain, joinDoc, splitDoc, type InboxItemView } from '../inbox.js';
+	import RichEditor from '../RichEditor.svelte';
+	import type { NoteDoc } from '../note.js';
 	import type { PracticeView } from '../types.js';
 	import { addDays, type DateStr } from '../dates.js';
 	import { inbox } from './state.svelte.js';
@@ -37,17 +38,18 @@
 	// svelte-ignore state_referenced_locally
 	let day = $state<DateStr>(today);
 	let busy = $state(false);
-	let textFull = $state(false);
 	let error = $state<string | null>(null);
-	/* the thought is the first line (a title when sorted), «Подробно» is the rest (a note when sorted) */
+	/*
+	 * the thought is the first line (a title when sorted), «Подробно» is the rest (a note when sorted) — a formatted
+	 * note in the shared editor (30.11.2026): colours, markers, lists, a checklist, the whole screen by ⤢
+	 */
 	// svelte-ignore state_referenced_locally
-	const parts = splitTitle(item.text);
+	const parts = splitDoc(item.text);
 	let head = $state(parts.title);
-	let details = $state(parts.rest);
-	let detailsEl = $state<HTMLTextAreaElement | undefined>();
-	const text = $derived(details.trim() ? `${head.trim()}\n${details.trimEnd()}` : head.trim());
+	let details = $state<NoteDoc | null>(parts.rest);
+	let rich = $state<RichEditor | undefined>();
 	// svelte-ignore state_referenced_locally
-	const original = docToPlain(item.text);
+	const original = JSON.stringify(joinDoc(parts.title, parts.rest));
 
 	const sort = $derived(inbox.sort);
 	const tree = $derived(treeOfPractices(practices));
@@ -64,9 +66,11 @@
 	const plannedList = $derived(practices.filter((p) => plannedOn.has(p.id)));
 
 	async function saveText() {
-		if (item.id === null || !text.trim() || text === original) return;
+		rich?.flush();
+		const doc = joinDoc(head, details);
+		if (item.id === null || !doc.content?.length || JSON.stringify(doc) === original) return;
 		try {
-			await inbox.act({ action: 'edit', id: item.id, text: plainToDoc(text) });
+			await inbox.act({ action: 'edit', id: item.id, text: doc });
 		} catch {
 			/* kept on screen; the next sort uses the old text */
 		}
@@ -171,15 +175,11 @@
 					onkeydown={(e) => {
 						if (e.key === 'Enter') {
 							e.preventDefault();
-							detailsEl?.focus();
+							rich?.focus();
 						}
 					}}
 				></textarea>
-				<div class="tf" class:full={textFull}>
-					{#if textFull}<div class="full-head"><span>{head || 'Подробно'}</span><button class="done" onclick={() => (textFull = false)}>Готово</button></div>{/if}
-					<textarea bind:this={detailsEl} bind:value={details} rows="5" placeholder="Подробно…" aria-label="Подробно"></textarea>
-					{#if !textFull}<button class="expand" aria-label="Подробно — на весь экран" onclick={() => (textFull = true)}><Maximize2 size={16} /></button>{/if}
-				</div>
+				<div class="tf"><RichEditor bind:this={rich} grow label={head.trim() || 'Подробно'} placeholder="Подробно…" doc={details} onChange={(d) => (details = d)} /></div>
 			{/if}
 			<ul class="actions">
 				{#if !item.pending}
@@ -301,46 +301,7 @@
 		field-sizing: content;
 	}
 	.tf {
-		position: relative;
-	}
-	.tf textarea {
-		padding-right: 40px;
-	}
-	.expand {
-		position: absolute;
-		top: 6px;
-		right: 6px;
-		width: 32px;
-		height: 32px;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		border: none;
-		border-radius: 8px;
-		background: none;
-		color: var(--muted);
-		cursor: pointer;
-	}
-	.tf.full {
-		position: fixed;
-		inset: 0;
-		z-index: 40;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: calc(env(safe-area-inset-top) + 6px) 12px calc(env(safe-area-inset-bottom) + 10px);
-		background: var(--surface);
-	}
-	.tf.full textarea {
-		flex: 1;
-		resize: none;
-	}
-	.full-head {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		min-height: 44px;
-		font-weight: 600;
+		margin-bottom: 8px;
 	}
 	.text {
 		white-space: pre-wrap;

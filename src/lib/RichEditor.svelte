@@ -6,12 +6,19 @@
 	import { TaskItem, TaskList } from '@tiptap/extension-list';
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import Maximize2 from '@lucide/svelte/icons/maximize-2';
+	import RemoveFormatting from '@lucide/svelte/icons/remove-formatting';
+	import ListOrdered from '@lucide/svelte/icons/list-ordered';
+	import Baseline from '@lucide/svelte/icons/baseline';
+	import Highlighter from '@lucide/svelte/icons/highlighter';
+	import { palette } from './palette.js';
+	import { Ink, INKS, MARKERS, MARKER_NAMES, markerOf, markerValue, type MarkerKey } from './noteStyle.js';
 	import { safeHref, type NoteDoc } from './note.js';
 
 	/**
 	 * The note editor (Spec 005, task 11), shared by every place that edits formatted text: the practice note,
-	 * the day note, a goal's «Зачем» and a milestone's «Критерий» (#23). B / I / U, highlight, list, checklist,
-	 * link. Saves itself shortly after typing and on `flush()`. `grow`: the field grows with the text up to a
+	 * the day note, a goal's «Зачем» and a milestone's «Критерий» (#23), an inbox item's «Подробно». B / I / U / S,
+	 * a heading, the text's colour and a marker of five colours, list, numbered list, checklist, link, «clear»
+	 * (30.11.2026). Saves itself shortly after typing and on `flush()`. `grow`: the field grows with the text up to a
 	 * reasonable height, then scrolls; ⤢ opens it on the whole screen, «Готово» brings it back.
 	 */
 	interface Props {
@@ -50,13 +57,11 @@
 			element: host,
 			extensions: [
 				StarterKit.configure({
-					heading: false,
+					heading: { levels: [3] },
 					code: false,
 					codeBlock: false,
 					blockquote: false,
 					horizontalRule: false,
-					strike: false,
-					orderedList: false,
 					// task 11: links — typed or pasted addresses become links; a tap in the editor does not open them
 					link: {
 						openOnClick: false,
@@ -68,7 +73,8 @@
 						HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer', class: null }
 					}
 				}),
-				Highlight,
+				Highlight.configure({ multicolor: true }),
+				Ink,
 				TaskList,
 				TaskItem.configure({
 					nested: true,
@@ -101,10 +107,43 @@
 		{ name: 'bold', label: 'Жирный', icon: 'B', run: (e: Editor) => e.chain().focus().toggleBold().run() },
 		{ name: 'italic', label: 'Курсив', icon: 'I', run: (e: Editor) => e.chain().focus().toggleItalic().run() },
 		{ name: 'underline', label: 'Подчёркнутый', icon: 'U', run: (e: Editor) => e.chain().focus().toggleUnderline().run() },
-		{ name: 'highlight', label: 'Выделение', icon: 'A', run: (e: Editor) => e.chain().focus().toggleHighlight().run() },
+		{ name: 'strike', label: 'Зачёркнутый', icon: 'S', run: (e: Editor) => e.chain().focus().toggleStrike().run() },
+		{ name: 'heading', label: 'Заголовок', icon: 'H', run: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run() }
+	];
+	const lists = [
 		{ name: 'bulletList', label: 'Список', icon: '•', run: (e: Editor) => e.chain().focus().toggleBulletList().run() },
 		{ name: 'taskList', label: 'Чеклист', icon: '☑', run: (e: Editor) => e.chain().focus().toggleTaskList().run() }
 	];
+	/** which row of colours is open under the toolbar */
+	let swatches = $state<'ink' | 'marker' | null>(null);
+	const inkNow = $derived.by(() => {
+		void tick;
+		return (editor?.getAttributes('ink').color as string | undefined) ?? null;
+	});
+	const markerNow = $derived.by(() => {
+		void tick;
+		return editor?.isActive('highlight') ? markerOf(editor.getAttributes('highlight').color) : null;
+	});
+	function ink(color: string | null) {
+		if (!editor) return;
+		if (color) editor.chain().focus().setMark('ink', { color }).run();
+		else editor.chain().focus().unsetMark('ink').run();
+		swatches = null;
+	}
+	function marker(k: MarkerKey | null) {
+		if (!editor) return;
+		if (!k) editor.chain().focus().unsetHighlight().run();
+		else if (k === 'yellow') editor.chain().focus().setHighlight().run();
+		else editor.chain().focus().setHighlight({ color: markerValue(k) }).run();
+		swatches = null;
+	}
+	/** «Т×»: the selection back to plain text — marks off, a heading or a list back to paragraphs */
+	function clear() {
+		editor?.chain().focus().unsetAllMarks().clearNodes().run();
+	}
+	export function focus() {
+		editor?.commands.focus('end');
+	}
 	const isActive = (name: string) => {
 		void tick;
 		return editor?.isActive(name) ?? false;
@@ -206,6 +245,19 @@
 				onclick={() => editor && t.run(editor)}>{t.icon}</button
 			>
 		{/each}
+		<button class="tool" class:on={swatches === 'ink' || !!inkNow} aria-label="Цвет текста" aria-expanded={swatches === 'ink'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'ink' ? null : 'ink')}
+			><span class="inkmark" style:color={inkNow ? `var(--ink-${inkNow})` : undefined}><Baseline size={18} /></span></button
+		>
+		<button class="tool" class:on={swatches === 'marker' || !!markerNow} aria-label="Маркер" aria-expanded={swatches === 'marker'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'marker' ? null : 'marker')}
+			><span class="hlmark" style:background={markerNow ? MARKERS[markerNow] : undefined}><Highlighter size={17} /></span></button
+		>
+		{#each lists as t (t.name)}
+			<button class="tool" class:on={isActive(t.name)} aria-label={t.label} aria-pressed={isActive(t.name)} onpointerdown={(e) => e.preventDefault()} onclick={() => editor && t.run(editor)}>{t.icon}</button>
+		{/each}
+		<button class="tool" class:on={isActive('orderedList')} aria-label="Нумерованный список" aria-pressed={isActive('orderedList')} onpointerdown={(e) => e.preventDefault()} onclick={() => editor?.chain().focus().toggleOrderedList().run()}
+			><ListOrdered size={18} /></button
+		>
+		<button class="tool" aria-label="Убрать оформление" onpointerdown={(e) => e.preventDefault()} onclick={clear}><RemoveFormatting size={18} /></button>
 		<button
 			class="tool"
 			class:on={isActive('link') || !!linkForm}
@@ -223,6 +275,21 @@
 			onclick={() => (full = !full)}><Maximize2 size={17} /></button
 		>
 	</div>
+	{#if swatches === 'ink'}
+		<div class="swatches" role="toolbar" aria-label="Цвет текста">
+			<button class="sw none" aria-label="Обычный цвет" aria-pressed={!inkNow} onpointerdown={(e) => e.preventDefault()} onclick={() => ink(null)}>A</button>
+			{#each INKS as k (k)}
+				<button class="sw" class:on={inkNow === k} style:--sw="var(--ink-{k})" aria-label={palette[k].name} aria-pressed={inkNow === k} onpointerdown={(e) => e.preventDefault()} onclick={() => ink(k)}>A</button>
+			{/each}
+		</div>
+	{:else if swatches === 'marker'}
+		<div class="swatches" role="toolbar" aria-label="Маркер">
+			<button class="sw none" aria-label="Без маркера" aria-pressed={!markerNow} onpointerdown={(e) => e.preventDefault()} onclick={() => marker(null)}>A</button>
+			{#each Object.keys(MARKERS) as k (k)}
+				<button class="sw hl" class:on={markerNow === k} style:--sw={MARKERS[k as MarkerKey]} aria-label="Маркер {MARKER_NAMES[k as MarkerKey]}" aria-pressed={markerNow === k} onpointerdown={(e) => e.preventDefault()} onclick={() => marker(k as MarkerKey)}>A</button>
+			{/each}
+		</div>
+	{/if}
 	{#if linkForm}
 		<!-- novalidate: «example.com» without a scheme is fine, safeHref adds https:// -->
 		<form
@@ -332,7 +399,7 @@
 	}
 	.toolbar {
 		display: grid;
-		grid-template-columns: repeat(8, 1fr);
+		grid-template-columns: repeat(7, 1fr);
 		gap: 4px;
 		padding: 4px;
 		border-radius: 10px;
@@ -359,9 +426,74 @@
 	.tool-underline {
 		text-decoration: underline;
 	}
-	.tool-highlight {
-		font-weight: 700;
-		background: linear-gradient(transparent 55%, #f5d76e 55%) no-repeat center / 1.1em 100%;
+	.tool-strike {
+		text-decoration: line-through;
+	}
+	.tool-heading {
+		font-weight: 800;
+		font-size: 19px;
+	}
+	.tool {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text);
+	}
+	.inkmark,
+	.hlmark {
+		display: inline-flex;
+		padding: 1px 3px;
+		border-radius: 4px;
+	}
+	.hlmark[style] {
+		color: #1d1d1f;
+	}
+	.swatches {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		padding: 6px;
+		border-radius: 10px;
+		background: var(--bg);
+	}
+	.sw {
+		width: 36px;
+		height: 36px;
+		border: 2px solid transparent;
+		border-radius: 50%;
+		background: var(--surface);
+		color: var(--sw, var(--text));
+		font-size: 17px;
+		font-weight: 800;
+	}
+	.sw.hl {
+		background: var(--sw);
+		color: #1d1d1f;
+	}
+	.sw.none {
+		border-style: dashed;
+		border-color: var(--line);
+		font-weight: 500;
+	}
+	.sw.on,
+	.sw.none[aria-pressed='true'] {
+		border-style: solid;
+		border-color: var(--text);
+	}
+	.editor :global(.note-editor h3) {
+		margin: 12px 0 4px;
+		font-size: 18px;
+		line-height: 1.3;
+	}
+	.editor :global(.note-editor ol) {
+		padding-left: 24px;
+		margin: 6px 0;
+	}
+	.editor :global(.note-editor mark) {
+		background: #f5d76e;
+		color: #1d1d1f;
+		border-radius: 3px;
+		padding: 0 2px;
 	}
 	.editor {
 		flex: 1 1 auto;
