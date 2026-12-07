@@ -1,6 +1,7 @@
 /** Spec 007 A — «‹ previous screen»: nested screens get ?from=<tab> and go back to that tab. */
 const TABS: Record<string, string> = {
-	today: 'Сегодня',
+	today: 'Навыки',
+	deeds: 'Дела',
 	week: 'Неделя',
 	all: 'Все практики',
 	inbox: 'Входящие',
@@ -9,7 +10,7 @@ const TABS: Record<string, string> = {
 	pressure: 'Давление',
 	settings: 'Настройки'
 };
-type From = 'today' | 'week' | 'all' | 'inbox' | 'goals' | 'links' | 'pressure' | 'settings';
+type From = 'today' | 'deeds' | 'week' | 'all' | 'inbox' | 'goals' | 'links' | 'pressure' | 'settings';
 
 export function backFrom(search: { get(name: string): string | null }, fallback: From = 'today') {
 	const from = search.get('from') ?? fallback;

@@ -44,8 +44,14 @@
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import WhenSheet from '#lib/WhenSheet.svelte';
 	import { deedToday, type StepView } from '#lib/steps.js';
+	import Palette from '@lucide/svelte/icons/palette';
+	import Garden from '#lib/skins/Garden.svelte';
+	import Rings from '#lib/skins/Rings.svelte';
+	import Sky from '#lib/skins/Sky.svelte';
+	import Strip from '#lib/skins/Strip.svelte';
+	import SkinPicker from '#lib/skins/SkinPicker.svelte';
+	import { levelOf, skinOf, type SkillItem, type SkinSetting } from '#lib/skins/skins.js';
 	import { appNum, appSettings, setAppSettings } from '#lib/appSettings.svelte.js';
-	import Rows3 from '@lucide/svelte/icons/rows-3';
 	import { buildTree } from '#lib/tree.js';
 	import GoalImage from '#lib/GoalImage.svelte';
 	import ChartNoAxesColumn from '@lucide/svelte/icons/chart-no-axes-column';
@@ -121,7 +127,7 @@
 		if (nav.rootTap === seenRootTap) return;
 		seenRootTap = nav.rootTap;
 		expanded = null;
-		if (tab === 'today') viewDay = today;
+		if (tab === 'today' || tab === 'deeds') viewDay = today;
 		if (start !== weekStart(today)) toToday();
 	});
 	function setLens(l: Lens) {
@@ -248,16 +254,12 @@
 	}
 
 	// #28: steps — one-off tasks of a goal; a practice's step is its precondition («сначала»)
-	let stepsShowAll = $state(false);
 	// #30: the list also carries deeds done in the last day and a half — for «Сделано» on today
 	const openStepsList = $derived((week?.steps ?? []).filter((s) => !s.doneAt));
 	const localDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
 	const doneDeedsToday = $derived((week?.steps ?? []).filter((s) => s.doneAt && localDay(s.doneAt) === viewDay && s.practiceId === null));
 	const stepsOfPractice = (pid: number) => openStepsList.filter((s) => s.practiceId === pid);
 	const stepOf = (p: PracticeView) => stepsOfPractice(p.id)[0];
-	const goalStepsToday = $derived(
-		openStepsList.filter((s) => s.practiceId === null && (!!week?.plan?.focus?.includes(s.goalId) || (!!s.plannedDate && s.plannedDate <= viewDay)))
-	);
 	async function stepCall(body: Record<string, unknown>) {
 		const r = await fetch('/api/steps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => undefined);
 		if (!r?.ok) {
@@ -267,8 +269,8 @@
 		return r.json();
 	}
 	async function stepDone(st: StepView) {
-		// the two-zone view keeps it struck through in «Сделано» until the day ends; the old one hides it
-		if (week?.steps) week.steps = zones ? week.steps.map((x) => (x.id === st.id ? { ...x, doneAt: new Date().toISOString() } : x)) : week.steps.filter((x) => x.id !== st.id);
+		// «Дела» keeps it struck through in «Сделано» until the day ends
+		if (week?.steps) week.steps = week.steps.map((x) => (x.id === st.id ? { ...x, doneAt: new Date().toISOString() } : x));
 		if (!(await stepCall({ action: 'done', id: st.id }))) return load();
 		const where = st.practiceId ? (practices.find((x) => x.id === st.practiceId)?.title ?? st.goalTitle) : st.goalTitle;
 		flash = {
@@ -282,9 +284,13 @@
 		clearTimeout(flashTimer);
 		flashTimer = setTimeout(() => (flash = null), 5000);
 	}
-	// ── #30 «Дела и навыки»: the two-zone view of «Сегодня» ──
-	const zones = $derived(appSettings.v['today.layout'] !== 'classic');
-	async function setLayout(v: 'zones' | 'classic') {
+	// ── #30 «Дела и навыки»; 8.12.2026: two sections — «Навыки» (this screen's today) and «Дела» (?tab=deeds) ──
+	/** how the skills are drawn today: the chosen view or the day's turn (lib/skins) */
+	const skinSetting = $derived((appSettings.v['today.layout'] as SkinSetting) ?? 'rotate');
+	const skin = $derived(skinOf(skinSetting, viewDay));
+	const classic = $derived(skin === 'classic');
+	let skinPicking = $state(false);
+	async function setLayout(v: SkinSetting) {
 		const r = await fetch('/api/app-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'today.layout', value: v }) }).catch(() => undefined);
 		if (r?.ok) setAppSettings((await r.json()).values);
 		else problem = 'Не сохранилось: нет связи с сервером';
@@ -307,6 +313,56 @@
 	const skillsTodo = $derived(day.todo.filter((p) => !isArea(p)));
 	const skillsDone = $derived(day.done.filter((d) => !isArea(d.p)));
 	const skillsPlanned = $derived(skillsTodo.length + skillsDone.filter((d) => !d.bonus).length);
+	/** the skills of the day for the drawn views: in the day's order, marked ones stay where they are */
+	const skillItems = $derived.by((): SkillItem[] => {
+		const order = new Map(practices.map((p, i) => [p.id, i]));
+		return [...skillsTodo.map((p) => ({ p, bonus: false })), ...skillsDone.map((d) => ({ p: d.p, bonus: d.bonus }))]
+			.sort((a, b) => (order.get(a.p.id) ?? 0) - (order.get(b.p.id) ?? 0))
+			.map(({ p, bonus }) => {
+				const a = amountOf(p.id, viewDay);
+				const auto = byChecklist(p, viewDay);
+				const st = checklistStats(dayNoteOf(p.id, viewDay));
+				return {
+					p,
+					bonus,
+					auto,
+					level: levelOf(depth(a, p)),
+					caption: auto ? `${st.checked} из ${st.total}` : a && !counts(a, p) ? `${a} из ${p.normDose} ${p.unit}` : a ? `${a} ${p.unit}` : volCaption(p) || doseHint(p),
+					week: days.map((d) => ({ date: d, level: levelOf(depth(amountOf(p.id, d), p)), planned: isPlanned(p.id, d) }))
+				};
+			});
+	});
+	const skinMark = (p: PracticeView) => mark(p, viewDay, counts(amountOf(p.id, viewDay), p) ? 0 : p.normDose);
+	/** a drawn view's name opens the skill's card in a sheet — the same card, open */
+	let cardSheet = $state<number | null>(null);
+	const cardSheetItem = $derived(cardSheet === null ? undefined : skillItems.find((x) => x.p.id === cardSheet));
+	function openCard(p: PracticeView) {
+		cardSheet = p.id;
+		expanded = p.id;
+	}
+	function closeCard() {
+		cardSheet = null;
+		expanded = null;
+	}
+	// the note, the dose and «Когда» open over the card: the card's sheet steps aside
+	$effect(() => {
+		if (sheet || whenFor) untrack(() => (cardSheet = null));
+	});
+	/** «Дела»: the open deeds not on the day — planned later, and without a day by their goal or sphere */
+	const laterDeeds = $derived(
+		openStepsList.filter((s) => s.practiceId === null && !deedToday(s, viewDay) && s.plannedDate).sort((a, b) => a.plannedDate!.localeCompare(b.plannedDate!))
+	);
+	const undatedDeeds = $derived.by(() => {
+		const m = new Map<number, { goalId: number; title: string; area: boolean; list: StepView[] }>();
+		for (const s of openStepsList)
+			if (s.practiceId === null && !deedToday(s, viewDay) && !s.plannedDate) {
+				const g = m.get(s.goalId) ?? { goalId: s.goalId, title: s.goalTitle, area: s.goalKind === 'area', list: [] };
+				g.list.push(s);
+				m.set(s.goalId, g);
+			}
+		return [...m.values()].sort((a, b) => Number(b.area) - Number(a.area) || a.title.localeCompare(b.title, 'ru'));
+	});
+	let laterOpen = $state<boolean>(read('deeds-later-open', true));
 	let deedsAll = $state(false);
 	// «+ дело»: the title, its sphere or goal (the last used first), for the day on screen
 	let deedTitle = $state('');
@@ -829,20 +885,18 @@
 	}
 </script>
 
-<main onpointerdown={tab === 'today' ? swipeStart : undefined} onpointerup={tab === 'today' ? swipeEnd : undefined}>
+<main onpointerdown={tab === 'today' || tab === 'deeds' ? swipeStart : undefined} onpointerup={tab === 'today' || tab === 'deeds' ? swipeEnd : undefined}>
 	{#if tab === 'today'}
 		<TopBar help="today" onAdd={() => capture.show()}
-			title={dayName(viewDay)}
-			subtitle={dayName(viewDay) !== dayTitle(viewDay) ? dayTitle(viewDay) : ''}
+			title="Навыки"
+			subtitle={dayName(viewDay) !== dayTitle(viewDay) ? `${dayName(viewDay)} · ${dayTitle(viewDay)}` : dayTitle(viewDay)}
 			subtitleLink={week && day.planned && !isFutureDay ? { text: `по плану ${day.plannedDone} из ${day.planned}`, href: '/?tab=week' } : undefined}
 			below={dayNav}
 			menu={[
 				{ label: 'Изменить план', icon: Pencil, href: `/plan?start=${start}&from=today` },
 				{ label: 'Все практики', icon: LayoutGrid, href: '/?tab=all&from=today' },
-				// #30: the two zones or the screen as before
-				zones
-					? { label: 'Вид: прежний', icon: Rows3, onclick: () => setLayout('classic') }
-					: { label: 'Вид: две зоны', icon: Rows3, onclick: () => setLayout('zones') }
+				// 8.12.2026: garden, rings, sky, the week's rhythm, cards — or a different one every day
+				{ label: 'Вид навыков', icon: Palette, onclick: () => (skinPicking = true) }
 			]}
 		>
 			{#snippet actions()}
@@ -853,6 +907,13 @@
 		{#if reorder}
 			<div class="reorder-hint"><span>Перетаскивайте карточки за ≡</span><button onclick={() => (reorder = false)}>Готово</button></div>
 		{/if}
+	{:else if tab === 'deeds'}
+		<!-- 8.12.2026: deeds — a section of their own, apart from the skills -->
+		<TopBar help="deeds" onAdd={() => capture.show()}
+			title="Дела"
+			subtitle={dayName(viewDay) !== dayTitle(viewDay) ? `${dayName(viewDay)} · ${dayTitle(viewDay)}` : dayTitle(viewDay)}
+			below={dayNav}
+		/>
 	{:else if tab === 'week'}
 		<TopBar help="week" onAdd={() => capture.show()}
 			title="Неделя"
@@ -928,6 +989,8 @@
 		{/if}
 		{#if tab === 'today'}
 			{@render todayScreen()}
+		{:else if tab === 'deeds'}
+			{@render deedsScreen()}
 		{:else}
 		<div class="grid" style="--cols:{days.length}">
 			<div></div>
@@ -1100,29 +1163,28 @@
 	/>
 {/if}
 
+{#if cardSheetItem}
+	<!-- a drawn view's skill opened by its name: its card, open, in a sheet -->
+	<div class="backdrop" role="presentation" onclick={closeCard}></div>
+	<div class="sheet card-sheet" role="dialog" aria-label={cardSheetItem.p.title}>
+		<header><span class="st">{cardSheetItem.p.goalTitle}</span><button class="done" onclick={closeCard}>Готово</button></header>
+		<div class="sbody">
+			<ul class="cards"><li>{@render card(cardSheetItem.p, cardSheetItem.bonus, 'todo', [])}</li></ul>
+		</div>
+	</div>
+{/if}
+{#if skinPicking}
+	<SkinPicker
+		value={skinSetting}
+		onpick={(v) => {
+			setLayout(v);
+			skinPicking = false;
+		}}
+		onclose={() => (skinPicking = false)}
+	/>
+{/if}
+
 {#snippet todayScreen()}
-	{#if zones && viewDay >= today}
-		{@render deedsZone()}
-	{/if}
-	{#if !zones && viewDay >= today && goalStepsToday.length}
-		<!-- #28: steps of goals in focus, or with their day come — at most three, the rest behind «ещё N» -->
-		<section class="steps-today">
-			<h2 class="zone">Дела</h2>
-			<ul>
-				{#each stepsShowAll ? goalStepsToday : goalStepsToday.slice(0, appNum('today.steps_rows')) as st (st.id)}
-					<li>
-						<input type="checkbox" aria-label="Шаг сделан: {st.title}" onchange={(e) => { e.currentTarget.checked = false; stepDone(st); }} />
-						<button class="sttl" onclick={() => (deedSheetId = st.id)}>{st.title}</button>
-						<a class="obj sgoal" href="/settings/goal/{st.goalId}?from={tab}">{st.goalTitle}</a>
-						{#if st.note && !isEmptyNote(st.note)}
-							<div class="dnote classic"><NoteView doc={st.note} onToggle={(i) => toggleDeedTask(st, i)} onOpen={() => {}} /></div>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-			{#if !stepsShowAll && goalStepsToday.length > appNum('today.steps_rows')}<button class="more-btn2" onclick={() => (stepsShowAll = true)}>ещё {goalStepsToday.length - appNum('today.steps_rows')}</button>{/if}
-		</section>
-	{/if}
 	{#if viewDay === today && dueCheck}
 		<!-- Spec 009 E: one milestone at a time whose date has come -->
 		{#key dueCheck.id}
@@ -1141,10 +1203,10 @@
 		<p class="empty-day">На {viewDay === today ? 'сегодня' : 'этот день'} ничего не запланировано</p>
 	{/if}
 
-	{#if zones}
-		{#if skillsTodo.length || skillsDone.length}
-			<!-- #30: skills — practices of goals of growth, with the cube of the day -->
-			<h2 class="zone">Навыки · {skillsDone.filter((d) => !d.bonus).length} из {skillsPlanned}</h2>
+	{#if skillsTodo.length || skillsDone.length}
+		<!-- #30: skills — practices of goals of growth; 8.12.2026: drawn in the chosen view (lib/skins); «Порядок» — as cards -->
+		<h2 class="zone">Навыки · {skillsDone.filter((d) => !d.bonus).length} из {skillsPlanned}</h2>
+		{#if reorder || skin === 'zones' || skin === 'classic'}
 			{#if skillsTodo.length}
 				<ul class="cards" class:reorder bind:this={listEls.todo}>
 					{#each inOrder('todo', skillsTodo, (p) => p.id) as p (p.id)}
@@ -1163,29 +1225,15 @@
 					{/each}
 				</ul>
 			{/if}
+		{:else if skin === 'garden'}
+			<Garden items={skillItems} disabled={isFutureDay} onmark={skinMark} onopen={openCard} onhold={(p) => openSheet(p, viewDay)} />
+		{:else if skin === 'rings'}
+			<Rings items={skillItems} disabled={isFutureDay} onmark={skinMark} onopen={openCard} onhold={(p) => openSheet(p, viewDay)} />
+		{:else if skin === 'sky'}
+			<Sky items={skillItems} disabled={isFutureDay} onmark={skinMark} onopen={openCard} onhold={(p) => openSheet(p, viewDay)} />
+		{:else}
+			<Strip items={skillItems} day={viewDay} disabled={isFutureDay} onmark={skinMark} onopen={openCard} onhold={(p) => openSheet(p, viewDay)} />
 		{/if}
-	{/if}
-
-	{#if !zones && day.todo.length}
-		<h2 class="zone">К выполнению</h2>
-		<ul class="cards" class:reorder bind:this={listEls.todo}>
-			{#each inOrder('todo', day.todo, (p) => p.id) as p (p.id)}
-				<li data-id={p.id} class:dragging={drag?.id === p.id} in:receive={{ key: p.id }} out:send={{ key: p.id }} animate:flip={{ duration: 180 }}>
-					{@render card(p, false, 'todo', day.todo.map((x) => x.id))}
-				</li>
-			{/each}
-		</ul>
-	{/if}
-
-	{#if !zones && day.done.length}
-		<h2 class="zone">Сделано</h2>
-		<ul class="cards" class:reorder bind:this={listEls.done}>
-			{#each inOrder('done', day.done, (d) => d.p.id) as d (d.p.id)}
-				<li data-id={d.p.id} class:dragging={drag?.id === d.p.id} in:receive={{ key: d.p.id }} out:send={{ key: d.p.id }} animate:flip={{ duration: 180 }}>
-					{@render card(d.p, d.bonus, 'done', day.done.map((x) => x.p.id))}
-				</li>
-			{/each}
-		</ul>
 	{/if}
 
 	{#if isFutureDay && day.other.length}
@@ -1234,12 +1282,42 @@
 
 {/snippet}
 
+{#snippet deedLine(st: StepView, info: string)}
+	<li>
+		<button class="round" aria-label="Сделано: {st.title}" onclick={() => stepDone(st)}></button>
+		<button class="dt" onclick={() => (deedSheetId = st.id)}>{st.title}</button>
+		{#if info}<span class="dw">{info}</span>{/if}
+	</li>
+{/snippet}
+
+{#snippet deedsScreen()}
+	{@render deedsZone()}
+	{#if laterDeeds.length || undatedDeeds.length}
+		<!-- what waits: planned for later, and without a day — by sphere and goal; a tap opens the deed -->
+		<details class="deeds later" open={laterOpen} ontoggle={(e) => write('deeds-later-open', (laterOpen = (e.currentTarget as HTMLDetailsElement).open))}>
+			<summary class="zone">Не на этот день · {laterDeeds.length + undatedDeeds.reduce((n, g) => n + g.list.length, 0)}</summary>
+			{#if laterDeeds.length}
+				<p class="dsub">Позже</p>
+				<ul>
+					{#each laterDeeds as st (st.id)}{@render deedLine(st, `${dayTitle(st.plannedDate!)} · ${st.goalTitle}`)}{/each}
+				</ul>
+			{/if}
+			{#each undatedDeeds as g (g.goalId)}
+				<p class="dsub"><a class="obj" href="/settings/goal/{g.goalId}?from=deeds">{g.title}</a> · {g.list.length}</p>
+				<ul>
+					{#each g.list as st (st.id)}{@render deedLine(st, st.dueDate ? `до ${dayTitle(st.dueDate).toLowerCase()}` : '')}{/each}
+				</ul>
+			{/each}
+		</details>
+	{/if}
+{/snippet}
+
 {#snippet deedsZone()}
 	{@const limit = appNum('today.deeds_rows')}
 	{@const rows = deedsAll ? deedRows : deedRows.slice(0, limit)}
 	<!-- #30: deeds — one-off deeds of any goal or sphere, the «сначала» step of a practice of the day, the sphere practices -->
 	<section class="deeds">
-		<h2 class="zone">Дела · {deedRows.length}</h2>
+		<h2 class="zone">{viewDay === today ? 'На сегодня' : `На ${dayTitle(viewDay).toLowerCase()}`} · {deedRows.length}</h2>
 		{#if deedRows.length || deedsDone.length}
 			<ul>
 				{#each rows as r (r.kind === 'area' ? `p${r.p.id}` : `s${r.st.id}`)}
@@ -1341,7 +1419,7 @@
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 		<div
 			class="card"
-			class:stripe={zones}
+			class:stripe={!classic}
 			class:nobox={auto}
 			class:has-star={list === 'other' || list === 'tree'}
 			class:open={isOpen}
@@ -1356,7 +1434,7 @@
 				toggleCard(p.id);
 			}}
 		>
-			{#if zones && !auto}
+			{#if !classic && !auto}
 				<!-- #30: the cube of the day — empty, half (minimum), full (norm); a tap is the box's old logic (Spec 007 F) -->
 				<button
 					class="cube"
@@ -1408,7 +1486,7 @@
 			<span class="dose" class:count={auto}
 				>{auto ? `${st.checked} из ${st.total}` : a && !counts(a, p) ? `${a} из ${p.normDose} ${p.unit}` : a ? `${a} ${p.unit}` : volCaption(p) || doseHint(p)}</span
 			>
-			{#if planned && stepOf(p) && !zones}
+			{#if planned && stepOf(p) && classic}
 				{@const st0 = stepOf(p)!}
 				{@const more = stepsOfPractice(p.id).length - 1}
 				<!-- #28: a step of this practice — a precondition, first line on the card; it does not block the mark -->
@@ -2158,8 +2236,7 @@
 		margin-top: 6px;
 		font-size: 14px;
 	}
-	.cstep input,
-	.steps-today input {
+	.cstep input {
 		flex: none;
 		width: 20px;
 		height: 20px;
@@ -2174,56 +2251,17 @@
 		font-size: 11px;
 		opacity: 0.75;
 	}
-	.cstep .sttl,
-	.steps-today .sttl {
+	.cstep .sttl {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	button.sttl {
-		padding: 4px 0;
-		border: none;
-		background: none;
-		color: var(--text);
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
-	}
 	.more-steps {
 		flex: none;
 		font-size: 12px;
 		opacity: 0.75;
-	}
-	.steps-today {
-		margin: 0 0 10px;
-	}
-	.steps-today ul {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		border-radius: 12px;
-		background: var(--surface);
-	}
-	.steps-today li {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		min-height: 44px;
-		padding: 0 12px;
-	}
-	.steps-today li + li {
-		border-top: 1px solid var(--line);
-	}
-	.sgoal {
-		flex: none;
-		max-width: 40%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 12px;
-		color: var(--muted);
 	}
 	.more-btn2 {
 		min-height: 36px;
@@ -2793,6 +2831,26 @@
 		font-size: 13px;
 		color: var(--muted);
 	}
+	/* «Дела»: what is not on this day, folded with a tap */
+	.later summary {
+		display: flex;
+		align-items: center;
+		min-height: 36px;
+		cursor: pointer;
+	}
+	.later summary::after {
+		content: '›';
+		margin-left: 8px;
+		font-size: 16px;
+		transition: transform 0.15s;
+	}
+	.later[open] summary::after {
+		transform: rotate(90deg);
+	}
+	.card-sheet .sbody {
+		overflow-y: auto;
+		padding-bottom: 8px;
+	}
 	.ddone li .dt {
 		text-decoration: line-through;
 		color: var(--muted);
@@ -2883,11 +2941,5 @@
 		flex-basis: 100%;
 		padding-left: 34px;
 		font-size: 15px;
-	}
-	.steps-today li {
-		flex-wrap: wrap;
-	}
-	.dnote.classic {
-		padding-left: 30px;
 	}
 </style>

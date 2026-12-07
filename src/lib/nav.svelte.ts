@@ -1,6 +1,7 @@
 import type { Component } from 'svelte';
 import InboxIcon from '@lucide/svelte/icons/inbox';
-import Sun from '@lucide/svelte/icons/sun';
+import Sprout from '@lucide/svelte/icons/sprout';
+import ListChecks from '@lucide/svelte/icons/list-checks';
 import CalendarDays from '@lucide/svelte/icons/calendar-days';
 import Target from '@lucide/svelte/icons/target';
 import LinkIcon from '@lucide/svelte/icons/link';
@@ -14,11 +15,12 @@ import type { DateStr } from './dates.js';
  * a second tap on the active tab goes to its root. The memory lives in this module: it survives moving
  * between screens, not a reload — a cold start opens on «Сегодня» as before (Spec 004).
  */
-export type Tab = 'inbox' | 'today' | 'week' | 'goals' | 'links' | 'pressure' | 'settings';
+export type Tab = 'inbox' | 'today' | 'deeds' | 'week' | 'goals' | 'links' | 'pressure' | 'settings';
 
 export const ROOT: Record<Tab, string> = {
 	inbox: '/?tab=inbox',
 	today: '/',
+	deeds: '/?tab=deeds',
 	week: '/?tab=week',
 	goals: '/goals',
 	links: '/links',
@@ -37,17 +39,22 @@ export interface NavItem {
 	icon: Component<{ size?: number; strokeWidth?: number }>;
 }
 export const NAV_ITEMS: NavItem[] = [
+	// owner 8.12.2026: skills and deeds are two different things — two sections, two icons
+	{ tab: 'today', label: 'Навыки', icon: Sprout },
+	{ tab: 'deeds', label: 'Дела', icon: ListChecks },
 	{ tab: 'inbox', label: 'Входящие', icon: InboxIcon },
-	{ tab: 'today', label: 'Сегодня', icon: Sun },
 	{ tab: 'week', label: 'Неделя', icon: CalendarDays },
 	{ tab: 'goals', label: 'Цели', icon: Target },
 	{ tab: 'links', label: 'Ссылки', icon: LinkIcon },
 	{ tab: 'pressure', label: 'Давление', icon: HeartPulse },
 	{ tab: 'settings', label: 'Настройки', icon: SettingsIcon }
 ];
-/** the doctor's two weeks: the pressure twice a day is one tap away; the inbox moves into «Ещё» with its count */
-export const BAR_DEFAULT: Tab[] = ['today', 'week', 'goals', 'pressure'];
-export const BAR_MAX = 4;
+/**
+ * Five sections and «Ещё», as this app had five tabs before (the other apps keep four): skills and deeds apart, the
+ * week, the goals and, for the doctor's two weeks, the pressure; the inbox is in «Ещё» with its count.
+ */
+export const BAR_DEFAULT: Tab[] = ['today', 'deeds', 'week', 'goals', 'pressure'];
+export const BAR_MAX = 5;
 
 /** The tab a screen belongs to: a root by its ?tab, a nested screen by ?from, otherwise the stack it was opened in. */
 type Loc = { pathname: string; search: string; searchParams: { get(name: string): string | null } };
@@ -115,6 +122,16 @@ class Nav {
 		try {
 			const raw = localStorage.getItem(BAR_KEY);
 			if (raw) this.bar = cleanBar(JSON.parse(raw));
+			// 8.12.2026: «Дела» became a section of its own — a bar set before it gets it once, next to the skills
+			if (raw && !localStorage.getItem(`${BAR_KEY}-deeds`)) {
+				localStorage.setItem(`${BAR_KEY}-deeds`, '1');
+				if (!this.bar.includes('deeds')) {
+					const i = this.bar.indexOf('today');
+					const next = [...this.bar];
+					next.splice(i < 0 ? 0 : i + 1, 0, 'deeds');
+					this.setBar(next.slice(0, BAR_MAX));
+				}
+			}
 		} catch {
 			/* private mode: the usual bar */
 		}
@@ -139,7 +156,7 @@ class Nav {
 export const nav = new Nav();
 
 /** The screen of the root page: a tab of it, or «Все практики» (#27: no longer a tab). */
-export function screenOf(url: Loc): 'inbox' | 'today' | 'week' | 'all' {
+export function screenOf(url: Loc): 'inbox' | 'today' | 'deeds' | 'week' | 'all' {
 	const t = url.searchParams.get('tab');
-	return t === 'inbox' || t === 'week' || t === 'all' ? t : 'today';
+	return t === 'inbox' || t === 'deeds' || t === 'week' || t === 'all' ? t : 'today';
 }
