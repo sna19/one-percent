@@ -4,9 +4,7 @@
 	import Stethoscope from '@lucide/svelte/icons/stethoscope';
 	import Printer from '@lucide/svelte/icons/printer';
 	import Check from '@lucide/svelte/icons/check';
-	import Coffee from '@lucide/svelte/icons/coffee';
-	import Zap from '@lucide/svelte/icons/zap';
-	import Moon from '@lucide/svelte/icons/moon';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import TopBar from '#lib/TopBar.svelte';
 	import Chart from '#lib/pressure/Chart.svelte';
@@ -14,14 +12,16 @@
 	import DayFactors from '#lib/pressure/DayFactors.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { todayStr } from '#lib/dates.js';
-	import { bp, effects, inTarget, isVeryHigh, over, periodFrom, PERIODS, sittings, SLOT_LABEL, STRESS_LABEL, summary, TARGET, type Avg, type BpDay, type Period, type Reading, type ReadingInput, type Sitting, type Slot } from '#lib/pressure.js';
+	import { bp, effects, inTarget, isVeryHigh, over, periodFrom, PERIODS, sittings, SLOT_LABEL, summary, TARGET, thresholdLabel, valueLabel, type Avg, type BpDay, type Factor, type FactorValue, type Period, type Reading, type ReadingInput, type Sitting, type Slot } from '#lib/pressure.js';
 
 	/**
 	 * «Давление» (owner 7.12.2026): a reading in one go — two numbers and «Записать»; what the day was like in taps;
 	 * the trend against the aim 120/80 over a period (from the start, a week, a month, a quarter); what goes with
 	 * higher numbers; and «Для врача» — the period as a table with the averages, to show or print.
+	 * The factors (owner 7.12.2026): «все эти категории можно определять в Настройках… эти корреляции можно было
+	 * отследить на графике. Добавлять убирать категории… По-умолчанию будут только те показаны на графике, которые помечу».
 	 */
-	let data = $state<{ readings: Reading[]; days: BpDay[] } | null>(null);
+	let data = $state<{ readings: Reading[]; days: BpDay[]; factors: Factor[]; values: FactorValue[] } | null>(null);
 	let error = $state<string | null>(null);
 	let today = $state(todayStr());
 	let saved = $state<{ sys: number; dia: number; slot: Slot } | null>(null);
@@ -76,21 +76,46 @@
 	const setDay = (date: string, patch: Record<string, unknown>) => post({ action: 'day', date, ...patch }).then((e) => (error = e));
 
 	const all = $derived(data ? sittings(data.readings) : []);
-	const dayMap = $derived(new Map((data?.days ?? []).map((d) => [d.date, d])));
 	const first = $derived(data?.readings.length ? data.readings.reduce((m, r) => (r.date < m ? r.date : m), data.readings[0].date) : null);
 	const from = $derived(periodFrom(period, today, first));
 	const shown = $derived(all.filter((s) => s.date >= from && s.date <= today && (only === 'both' || s.slot === only)));
 	const sum = $derived(summary(all.filter((s) => only === 'both' || s.slot === only), from, today));
-	const eff = $derived(effects(shown, data?.days ?? [], from, today));
+	/** the factors in use, in the settings' order; the deleted ones keep only their history */
+	const active = $derived((data?.factors ?? []).filter((f) => !f.archivedAt));
+	const byId = $derived(new Map((data?.factors ?? []).map((f) => [f.id, f])));
+	const values = $derived(data?.values ?? []);
+	const valuesByDay = $derived.by(() => {
+		const m = new Map<string, Map<number, number>>();
+		for (const v of values) m.set(v.date, (m.get(v.date) ?? new Map()).set(v.factorId, v.value));
+		return m;
+	});
+	const notes = $derived(new Map((data?.days ?? []).filter((d) => d.note).map((d) => [d.date, d.note!])));
+	/** on the chart: what the settings mark, changed here for the visit */
+	let picked = $state<Record<number, boolean>>({});
+	const onChart = (f: Factor) => picked[f.id] ?? f.onChart;
+	const lanes = $derived(active.filter(onChart));
+	let focusId = $state<number | null>(null);
+	const focus = $derived(active.find((f) => f.id === focusId) ?? null);
+	function toggleFocus(f: Factor) {
+		if (focusId === f.id) return (focusId = null);
+		focusId = f.id;
+		if (!onChart(f)) picked[f.id] = true;
+	}
+	function toggleChart(f: Factor) {
+		picked[f.id] = !onChart(f);
+		if (!picked[f.id] && focusId === f.id) focusId = null;
+	}
+	const eff = $derived(effects(shown, active, values, from, today));
 	const todays = $derived(all.filter((s) => s.date === today));
 
 	/** the days of the period, the latest first: their sittings and notes */
 	const rows = $derived.by(() => {
-		const dates = new Set<string>([...shown.map((s) => s.date), ...(data?.days ?? []).filter((d) => d.date >= from && d.date <= today).map((d) => d.date)]);
+		const inside = (d: string) => d >= from && d <= today;
+		const dates = new Set<string>([...shown.map((s) => s.date), ...(data?.days ?? []).map((d) => d.date).filter(inside), ...values.map((v) => v.date).filter(inside)]);
 		return [...dates]
 			.sort()
 			.reverse()
-			.map((date) => ({ date, morning: shown.find((s) => s.date === date && s.slot === 'morning'), evening: shown.find((s) => s.date === date && s.slot === 'evening'), day: dayMap.get(date) }));
+			.map((date) => ({ date, morning: shown.find((s) => s.date === date && s.slot === 'morning'), evening: shown.find((s) => s.date === date && s.slot === 'evening'), text: [dayText(date), notes.get(date) ?? ''].filter(Boolean) }));
 	});
 	let allRows = $state(false);
 
@@ -100,8 +125,15 @@
 	const longDate = (d: string) => fmtDate.format(new Date(`${d}T00:00:00Z`)).replace(' г.', '');
 	const fmtWd = new Intl.DateTimeFormat('ru', { weekday: 'short', timeZone: 'UTC' });
 	const shortDate = (d: string) => `${d.slice(8)}.${d.slice(5, 7)} ${fmtWd.format(new Date(`${d}T00:00:00Z`))}`;
-	const hours = (h: number) => `${String(h).replace('.', ',')} ч`;
-	const factors = (d?: BpDay) => [d?.coffee != null ? `кофе ${d.coffee}` : '', d?.stress != null ? STRESS_LABEL[d.stress] : '', d?.sleep != null ? `сон ${hours(d.sleep)}` : ''].filter(Boolean).join(' · ');
+	/** «Кофе: 3 чаш · Волнение: немного · Смена» — every factor noted that day, the deleted ones too (their history stays) */
+	const dayText = (date: string) =>
+		[...(valuesByDay.get(date) ?? [])]
+			.map(([id, v]) => [byId.get(id), v] as const)
+			.filter(([f, v]) => f && (f.kind !== 'yesno' || v))
+			.sort(([a], [b]) => a!.sortOrder - b!.sortOrder || a!.id - b!.id)
+			.map(([f, v]) => (f!.kind === 'yesno' ? f!.name : `${f!.name}: ${valueLabel(f!, v)}`))
+			.join(' · ');
+	const FACTORS_HREF = '/settings/pressure?from=pressure';
 	const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
 	const diff = (a: Avg, b: Avg) => `${a.sys - b.sys >= 0 ? '+' : '−'}${Math.abs(a.sys - b.sys)}/${a.dia - b.dia >= 0 ? '+' : '−'}${Math.abs(a.dia - b.dia)}`;
 
@@ -132,6 +164,14 @@
 
 {#snippet cell(s: Sitting | undefined)}
 	{#if s}<b>{bp(s)}</b><small>{[s.pulse ? `пульс ${s.pulse}` : '', s.time, s.n > 1 ? `ср. из ${s.n}` : ''].filter(Boolean).join(' · ')}</small>{:else}—{/if}
+{/snippet}
+
+{#snippet dayFactors(date: string)}
+	{#if active.length}
+		<DayFactors factors={active} values={valuesByDay.get(date) ?? new Map()} note={notes.get(date) ?? null} onchange={(p) => setDay(date, p)} />
+	{:else}
+		<p class="muted">Нечего отмечать: <a href={FACTORS_HREF}>добавьте факторы</a>.</p>
+	{/if}
 {/snippet}
 
 {#snippet periodBar()}
@@ -177,14 +217,17 @@
 							<td class="dd">{shortDate(r.date)}</td>
 							<td class="num">{@render cell(r.morning)}</td>
 							<td class="num">{@render cell(r.evening)}</td>
-							<td class="f">{[factors(r.day), r.day?.note ?? ''].filter(Boolean).join('; ')}</td>
+							<td class="f">{r.text.join('; ')}</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table>
 		</section>
 	{:else}
-		<TopBar help="pressure" title="Давление" subtitle="Цель {TARGET.sys}/{TARGET.dia}" menu={[{ label: 'Для врача', icon: Stethoscope, href: '/pressure?view=doctor' }]}>
+		<TopBar help="pressure" title="Давление" subtitle="Цель {TARGET.sys}/{TARGET.dia}" menu={[
+				{ label: 'Для врача', icon: Stethoscope, href: '/pressure?view=doctor' },
+				{ label: 'Факторы', icon: SlidersHorizontal, href: FACTORS_HREF }
+			]}>
 			{#snippet actions()}
 				<a class="icon" href="/pressure?view=doctor" aria-label="Для врача: таблица за период" title="Для врача"><Stethoscope size={22} /></a>
 			{/snippet}
@@ -214,7 +257,7 @@
 
 		<section class="card">
 			<h2>Как прошёл день</h2>
-			<DayFactors day={dayMap.get(today)} onchange={(p) => setDay(today, p)} />
+			{@render dayFactors(today)}
 		</section>
 
 		{@render periodBar()}
@@ -236,25 +279,42 @@
 			</div>
 
 			<section class="card">
-				<Chart list={shown} days={dayMap} {from} to={today} onday={(d) => (openDay = d)} />
+				{#if active.length}
+					<div class="chips" role="group" aria-label="Факторы на графике">
+						<span class="muted">На графике:</span>
+						{#each active as f (f.id)}
+							<button class="chip" class:on={onChart(f)} aria-pressed={onChart(f)} onclick={() => toggleChart(f)}>{#if onChart(f)}<Check size={13} />{/if}{f.name}</button>
+						{/each}
+						<a class="cfg" href={FACTORS_HREF} aria-label="Факторы: настроить" title="Настроить факторы"><SlidersHorizontal size={18} /></a>
+					</div>
+				{/if}
+				<Chart list={shown} factors={lanes} allFactors={active} {values} {notes} {from} to={today} {focus} onfocus={toggleFocus} onday={(d) => (openDay = d)} />
 			</section>
 
 			<section class="card">
 				<h2>Что влияет</h2>
 				{#if eff.length}
 					<ul class="eff">
-						{#each eff as e (e.key)}
+						{#each eff as e (e.factor.id)}
+							{@const f = e.factor}
 							<li>
-								<span class="el">{#if e.key === 'coffee'}<Coffee size={16} />{:else if e.key === 'stress'}<Zap size={16} />{:else}<Moon size={16} />{/if}{e.label}</span>
-								<span class="ev"><span class="muted">{e.yes}</span> <b class="num">{bp(e.with)}</b> <small>· {e.with.n} дн.</small></span>
-								<span class="ev"><span class="muted">{e.no}</span> <b class="num">{bp(e.without)}</b> <small>· {e.without.n} дн.</small></span>
-								<span class="ed num">{diff(e.with, e.without)}</span>
+								<button class="erow" class:on={focusId === f.id} aria-pressed={focusId === f.id} onclick={() => toggleFocus(f)}>
+									<span class="el">{f.name}</span>
+									{#if e.enough && e.with && e.without}
+										<span class="ed num" class:flat={e.flat}>{e.flat ? '≈' : diff(e.with, e.without)}</span>
+										<span class="ev"><span class="muted">{thresholdLabel(f)}{f.lagDays ? ` и ${f.lagDays} дн. после` : ''}</span> <b class="num">{bp(e.with)}</b> <small>· {e.with.n} дн.</small></span>
+										<span class="ev"><span class="muted">остальные дни</span> <b class="num">{bp(e.without)}</b> <small>· {e.without.n} дн.</small></span>
+										{#if e.flat}<span class="ev muted">разницы почти нет</span>{/if}
+									{:else}
+										<span class="ev muted">{thresholdLabel(f)}{f.lagDays ? ` и ${f.lagDays} дн. после` : ''} · мало данных: с ним {e.with?.n ?? 0} дн., без — {e.without?.n ?? 0}</span>
+									{/if}
+								</button>
 							</li>
 						{/each}
 					</ul>
-					<p class="muted small">Среднее по дням с отметкой и без неё. Это совпадение, а не доказательство — но так видно, на что смотреть.</p>
+					<p class="muted small">Среднее по дням «с» и «без» — нужно хотя бы по два дня. Тап по строке — эти дни на графике. Это совпадение, а не доказательство, но так видно, на что смотреть.</p>
 				{:else}
-					<p class="muted">Отмечайте кофе, волнение и сон. Когда наберётся хотя бы по два дня «с» и «без», здесь появится сравнение.</p>
+					<p class="muted">Факторов нет. <a href={FACTORS_HREF}>Добавьте</a> то, что хотите сравнить с давлением: кофе, сон, смены…</p>
 				{/if}
 			</section>
 
@@ -268,7 +328,7 @@
 								{@render sitting(r.morning)}
 								{@render sitting(r.evening)}
 								<ChevronRight size={16} class="chev" />
-								{#if r.day && (factors(r.day) || r.day.note)}<span class="df">{[factors(r.day), r.day.note ?? ''].filter(Boolean).join(' · ')}</span>{/if}
+								{#if r.text.length}<span class="df">{r.text.join(' · ')}</span>{/if}
 							</button>
 						</li>
 					{/each}
@@ -329,7 +389,7 @@
 				<button class="plain" onclick={() => (editing = -1)}>+ Замер за этот день</button>
 			{/if}
 			<h3>Как прошёл день</h3>
-			<DayFactors day={dayMap.get(sheetDay.date)} onchange={(p) => setDay(sheetDay.date, p)} />
+			{@render dayFactors(sheetDay.date)}
 		</div>
 	</div>
 {/if}
@@ -473,20 +533,32 @@
 		list-style: none;
 	}
 	.eff li {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 2px 8px;
-		padding: 8px 0;
 		border-top: 1px solid var(--line);
-		font-size: 14px;
 	}
 	.eff li:first-child {
 		border-top: none;
 	}
+	.erow {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 2px 8px;
+		width: 100%;
+		padding: 8px 6px;
+		margin: 0 -6px;
+		box-sizing: content-box;
+		border: none;
+		border-radius: 10px;
+		background: none;
+		color: inherit;
+		font: inherit;
+		font-size: 14px;
+		text-align: left;
+		cursor: pointer;
+	}
+	.erow.on {
+		background: color-mix(in srgb, #eda100 16%, transparent);
+	}
 	.el {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
 		font-weight: 600;
 	}
 	.ed {
@@ -494,10 +566,48 @@
 		grid-column: 2;
 		font-weight: 700;
 	}
+	.ed.flat {
+		color: var(--muted);
+	}
 	.ev {
 		grid-column: 1 / -1;
 	}
 	.ev small {
+		color: var(--muted);
+	}
+	.chips {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		margin: 0 0 10px;
+		font-size: 13px;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		min-height: 32px;
+		padding: 0 10px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: none;
+		color: var(--muted);
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+	.chip.on {
+		border-color: var(--text);
+		color: var(--text);
+		font-weight: 600;
+	}
+	.cfg {
+		display: inline-grid;
+		place-items: center;
+		width: 36px;
+		height: 32px;
+		margin-left: auto;
 		color: var(--muted);
 	}
 	.rows,

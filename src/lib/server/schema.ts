@@ -297,14 +297,48 @@ export const bpReadings = sqliteTable('bp_readings', {
 	createdAt: createdAt()
 });
 
-/** What the day was like next to its readings: coffee, stress, sleep, a few words. */
+/** A day's few words next to its readings; what can be counted lives in the factors below. */
 export const bpDays = sqliteTable('bp_days', {
 	date: text('date').primaryKey(),
-	/** cups */
-	coffee: integer('coffee'),
-	/** 0 calm · 1 some · 2 strong */
-	stress: integer('stress'),
-	/** hours slept the night before */
-	sleep: real('sleep'),
 	note: text('note')
 });
+
+/**
+ * What may go with the pressure (owner 8.12.2026: «искать корреляцию между давлением и разными категориями… их можно
+ * определять в настройках: добавлять, удалять, определять границы и вид замера»). Coffee, stress and sleep were the
+ * first three; the owner adds his own.
+ */
+export const bpFactors = sqliteTable('bp_factors', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	name: text('name').notNull(),
+	/** number — a stepper (cups, hours); scale — named levels 0…n-1; yesno — it was or not */
+	kind: text('kind', { enum: ['number', 'scale', 'yesno'] }).notNull(),
+	unit: text('unit').notNull().default(''),
+	min: real('min').notNull().default(0),
+	max: real('max').notNull().default(10),
+	step: real('step').notNull().default(1),
+	/** scale: the levels' names, JSON array */
+	levels: text('levels'),
+	/** a day is «with it» when the value is at least (above) or under (below) the threshold */
+	direction: text('direction', { enum: ['above', 'below'] }).notNull().default('above'),
+	threshold: real('threshold').notNull().default(1),
+	/** it acts this many days after too (a night shift — the next days) */
+	lagDays: integer('lag_days').notNull().default(0),
+	/** shown on the chart unless switched off there */
+	onChart: integer('on_chart', { mode: 'boolean' }).notNull().default(true),
+	sortOrder: integer('sort_order').notNull().default(0),
+	archivedAt: text('archived_at'),
+	createdAt: createdAt()
+});
+
+export const bpFactorValues = sqliteTable(
+	'bp_factor_values',
+	{
+		date: text('date').notNull(),
+		factorId: integer('factor_id')
+			.notNull()
+			.references(() => bpFactors.id),
+		value: real('value').notNull()
+	},
+	(t) => [uniqueIndex('bp_factor_values_day').on(t.date, t.factorId)]
+);

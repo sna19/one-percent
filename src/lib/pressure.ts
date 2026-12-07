@@ -23,15 +23,67 @@ export interface Reading {
 }
 /** a reading as the form sends it */
 export type ReadingInput = Omit<Reading, 'id'>;
+/** a day's few words */
 export interface BpDay {
 	date: DateStr;
-	coffee: number | null;
-	/** 0 calm · 1 some · 2 strong */
-	stress: number | null;
-	sleep: number | null;
 	note: string | null;
 }
-export const STRESS_LABEL = ['спокойно', 'немного', 'сильно'] as const;
+
+/** What may go with the pressure: defined in the settings (coffee, stress, sleep, a night shift…). */
+export type FactorKind = 'number' | 'scale' | 'yesno';
+export interface Factor {
+	id: number;
+	name: string;
+	kind: FactorKind;
+	unit: string;
+	min: number;
+	max: number;
+	step: number;
+	/** scale: the levels' names */
+	levels: string[] | null;
+	direction: 'above' | 'below';
+	threshold: number;
+	/** it acts this many days after, too */
+	lagDays: number;
+	onChart: boolean;
+	sortOrder: number;
+	archivedAt: string | null;
+}
+export interface FactorValue {
+	date: DateStr;
+	factorId: number;
+	value: number;
+}
+export const KIND_LABEL: Record<FactorKind, string> = { number: 'Число', scale: 'Шкала', yesno: 'Да / нет' };
+
+/** «2 чаш», «немного», «да», «6,5 ч» */
+export function valueLabel(f: Pick<Factor, 'kind' | 'unit' | 'levels'>, v: number): string {
+	if (f.kind === 'yesno') return v ? 'да' : 'нет';
+	if (f.kind === 'scale') return f.levels?.[Math.round(v)] ?? String(v);
+	return `${String(v).replace('.', ',')}${f.unit ? ` ${f.unit}` : ''}`;
+}
+/** what «with it» means, in words: «2 чаш и больше», «меньше 6 ч», «от „немного“», «да» */
+export function thresholdLabel(f: Pick<Factor, 'kind' | 'unit' | 'levels' | 'direction' | 'threshold'>): string {
+	if (f.kind === 'yesno') return 'было';
+	if (f.kind === 'scale') return f.direction === 'above' ? `«${valueLabel(f, f.threshold)}» и сильнее` : `слабее «${valueLabel(f, f.threshold)}»`;
+	return f.direction === 'above' ? `${valueLabel(f, f.threshold)} и больше` : `меньше ${valueLabel(f, f.threshold)}`;
+}
+export const hits = (f: Pick<Factor, 'direction' | 'threshold'>, v: number) => (f.direction === 'above' ? v >= f.threshold : v < f.threshold);
+
+/**
+ * Each day's state for a factor: 'with' when it hit that day or within its after-days, 'without' when noted and not
+ * hit (for yes/no an unmarked day is a «no»), absent when nothing is known.
+ */
+export function factorDays(f: Factor, values: FactorValue[], dates: DateStr[]): Map<DateStr, 'with' | 'without'> {
+	const v = new Map(values.filter((x) => x.factorId === f.id).map((x) => [x.date, x.value]));
+	const hitDays = [...v].filter(([, x]) => hits(f, x)).map(([d]) => d);
+	const out = new Map<DateStr, 'with' | 'without'>();
+	for (const d of dates) {
+		if (hitDays.some((h) => h <= d && diffDays(h, d) <= f.lagDays)) out.set(d, 'with');
+		else if (v.has(d) || f.kind === 'yesno') out.set(d, 'without');
+	}
+	return out;
+}
 
 /** the owner's aim */
 export const TARGET = { sys: 120, dia: 80 } as const;
@@ -136,40 +188,31 @@ export function summary(list: Sitting[], from: DateStr, today: DateStr): Summary
 }
 
 /**
- * What goes with higher numbers: the days with a thing against the days without it, each day as the mean of its
- * sittings. Only when both sides have at least two days — fewer says nothing.
+ * What goes with higher numbers: the days with a factor (its after-days included) against the days without it, each
+ * day as the mean of its sittings. Every factor is listed; `enough` only when both sides have at least two days —
+ * fewer says nothing.
  */
 export interface Effect {
-	key: 'stress' | 'coffee' | 'sleep';
-	label: string;
-	yes: string;
-	no: string;
-	with: Avg;
-	without: Avg;
+	factor: Factor;
+	with: Avg | null;
+	without: Avg | null;
+	enough: boolean;
+	/** the difference is under 3/2 mmHg: no visible effect */
+	flat: boolean;
 }
-export function effects(list: Sitting[], days: BpDay[], from: DateStr, to: DateStr, min = 2): Effect[] {
+export function effects(list: Sitting[], factors: Factor[], values: FactorValue[], from: DateStr, to: DateStr, min = 2): Effect[] {
 	const byDay = new Map<DateStr, Sitting[]>();
 	for (const s of list) if (s.date >= from && s.date <= to) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);
-	const dayAvg = (d: DateStr) => avg(byDay.get(d) ?? []);
-	const rules: { key: Effect['key']; label: string; yes: string; no: string; test: (d: BpDay) => boolean | null }[] = [
-		{ key: 'stress', label: 'Волнение', yes: 'в дни с волнением', no: 'в спокойные', test: (d) => (d.stress === null ? null : d.stress > 0) },
-		{ key: 'coffee', label: 'Кофе', yes: '2 чашки и больше', no: '0–1 чашка', test: (d) => (d.coffee === null ? null : d.coffee >= 2) },
-		{ key: 'sleep', label: 'Сон', yes: 'меньше 6 ч', no: '6 ч и больше', test: (d) => (d.sleep === null ? null : d.sleep < 6) }
-	];
-	const out: Effect[] = [];
-	for (const r of rules) {
-		const yes: Avg[] = [];
-		const no: Avg[] = [];
-		for (const d of days) {
-			const a = dayAvg(d.date);
-			const t = r.test(d);
-			if (!a || t === null) continue;
-			(t ? yes : no).push(a);
-		}
-		if (yes.length < min || no.length < min) continue;
-		out.push({ key: r.key, label: r.label, yes: r.yes, no: r.no, with: avg(yes)!, without: avg(no)! });
-	}
-	return out;
+	const dates = [...byDay.keys()];
+	return factors.map((f) => {
+		const state = factorDays(f, values, dates);
+		const yes = dates.filter((d) => state.get(d) === 'with').map((d) => avg(byDay.get(d)!)!);
+		const no = dates.filter((d) => state.get(d) === 'without').map((d) => avg(byDay.get(d)!)!);
+		const w = avg(yes);
+		const wo = avg(no);
+		const enough = yes.length >= min && no.length >= min;
+		return { factor: f, with: w, without: wo, enough, flat: enough && Math.abs(w!.sys - wo!.sys) < 3 && Math.abs(w!.dia - wo!.dia) < 2 };
+	});
 }
 
 /** «128/84» */

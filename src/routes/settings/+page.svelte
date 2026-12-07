@@ -12,6 +12,7 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import Archive from '@lucide/svelte/icons/archive';
+	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import History from '@lucide/svelte/icons/history';
 	import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
 	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
@@ -178,6 +179,7 @@
 	<!-- #29: the app's own rules come first -->
 	<ul class="refs app">
 		<li><a href="/settings/app"><SlidersHorizontal size={18} /><span class="grow">Приложение</span><span class="meta">правила и лимиты</span><ChevronRight size={18} /></a></li>
+		<li><a href="/settings/pressure"><HeartPulse size={18} /><span class="grow">Факторы давления</span><span class="meta">кофе, сон, смены…</span><ChevronRight size={18} /></a></li>
 	</ul>
 
 	<!-- #25: the practice navigator — the same tree everywhere, with search and filters -->

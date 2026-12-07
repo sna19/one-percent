@@ -1,20 +1,34 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, count, eq } from 'drizzle-orm';
 import { isDateStr } from '../dates.js';
-import { readingError, type BpDay, type Reading, type Slot } from '../pressure.js';
+import { readingError, type BpDay, type Factor, type FactorKind, type FactorValue, type Reading, type Slot } from '../pressure.js';
 import type { Db } from './db.js';
-import { bpDays, bpReadings } from './schema.js';
+import { bpDays, bpFactors, bpFactorValues, bpReadings } from './schema.js';
 import { InputError } from './settings.js';
 
-/** Blood pressure: the readings as taken and the days' notes (coffee, stress, sleep). A year is ~1500 rows: all at once. */
+/** Blood pressure: the readings as taken, the days' notes and the factors' values. A year is a few thousand rows: all at once. */
 export interface PressureData {
 	readings: Reading[];
 	days: BpDay[];
+	/** all of them, the deleted ones too (marked): their history stays */
+	factors: Factor[];
+	values: FactorValue[];
+}
+
+export function factorList(db: Db): Factor[] {
+	return db
+		.select()
+		.from(bpFactors)
+		.orderBy(asc(bpFactors.sortOrder), asc(bpFactors.id))
+		.all()
+		.map(({ createdAt: _, levels, ...f }) => ({ ...f, levels: levels ? (JSON.parse(levels) as string[]) : null }));
 }
 
 export function pressureData(db: Db): PressureData {
 	return {
 		readings: db.select().from(bpReadings).orderBy(asc(bpReadings.date), asc(bpReadings.time), asc(bpReadings.id)).all().map(({ createdAt: _, ...r }) => r),
-		days: db.select().from(bpDays).orderBy(asc(bpDays.date)).all()
+		days: db.select().from(bpDays).orderBy(asc(bpDays.date)).all(),
+		factors: factorList(db),
+		values: db.select().from(bpFactorValues).orderBy(asc(bpFactorValues.date)).all()
 	};
 }
 
@@ -53,23 +67,109 @@ export function deleteReading(db: Db, id: unknown) {
 	db.delete(bpReadings).where(eq(bpReadings.id, id as number)).run();
 }
 
-/** A day's notes: only the fields sent change; null clears one; an empty day is not kept. */
-export function setDay(db: Db, date: unknown, patch: Record<string, unknown>) {
+/** A value fits its factor: inside the range, on the step; a scale's level, yes/no as 1/0. */
+export function valueError(f: Factor, v: unknown): string | null {
+	if (typeof v !== 'number' || !Number.isFinite(v)) return `${f.name}: нужно число`;
+	if (v < f.min || v > f.max) return `${f.name}: от ${f.min} до ${f.max}`;
+	if (Math.abs((v - f.min) / f.step - Math.round((v - f.min) / f.step)) > 1e-9) return `${f.name}: шаг ${f.step}`;
+	return null;
+}
+
+/** A day: its few words and its factors' values; only what is sent changes, null clears it. */
+export function setDay(db: Db, date: unknown, patch: { note?: unknown; values?: unknown }) {
 	if (!isDateStr(date)) throw new InputError('Неверная дата');
-	const cur: BpDay = db.select().from(bpDays).where(eq(bpDays.date, date)).get() ?? { date, coffee: null, stress: null, sleep: null, note: null };
-	const next = { ...cur };
-	const num = (v: unknown, lo: number, hi: number, step: number, what: string) => {
-		if (v === null) return null;
-		if (typeof v !== 'number' || v < lo || v > hi || Math.abs(v / step - Math.round(v / step)) > 1e-9) throw new InputError(what);
-		return v;
-	};
-	if ('coffee' in patch) next.coffee = num(patch.coffee, 0, 20, 1, 'Кофе — от 0 до 20 чашек');
-	if ('stress' in patch) next.stress = num(patch.stress, 0, 2, 1, 'Волнение — 0, 1 или 2');
-	if ('sleep' in patch) next.sleep = num(patch.sleep, 0, 16, 0.5, 'Сон — от 0 до 16 часов, по полчаса');
-	if ('note' in patch) next.note = typeof patch.note === 'string' && patch.note.trim() ? patch.note.trim().slice(0, 500) : null;
-	if (next.coffee === null && next.stress === null && next.sleep === null && next.note === null) {
-		db.delete(bpDays).where(eq(bpDays.date, date)).run();
-		return;
+	if ('note' in patch) {
+		const note = typeof patch.note === 'string' && patch.note.trim() ? patch.note.trim().slice(0, 500) : null;
+		if (note === null) db.delete(bpDays).where(eq(bpDays.date, date)).run();
+		else db.insert(bpDays).values({ date, note }).onConflictDoUpdate({ target: bpDays.date, set: { note } }).run();
 	}
-	db.insert(bpDays).values(next).onConflictDoUpdate({ target: bpDays.date, set: { coffee: next.coffee, stress: next.stress, sleep: next.sleep, note: next.note } }).run();
+	if (patch.values && typeof patch.values === 'object') {
+		const factors = new Map(factorList(db).map((f) => [f.id, f]));
+		const entries = Object.entries(patch.values as Record<string, unknown>);
+		for (const [k, v] of entries) {
+			const f = factors.get(Number(k));
+			if (!f) throw new InputError('Фактор не найден');
+			if (v !== null) {
+				const err = valueError(f, v);
+				if (err) throw new InputError(err);
+			}
+		}
+		db.transaction((tx) => {
+			for (const [k, v] of entries) {
+				const where = and(eq(bpFactorValues.date, date), eq(bpFactorValues.factorId, Number(k)));
+				if (v === null) tx.delete(bpFactorValues).where(where).run();
+				else
+					tx.insert(bpFactorValues)
+						.values({ date, factorId: Number(k), value: v as number })
+						.onConflictDoUpdate({ target: [bpFactorValues.date, bpFactorValues.factorId], set: { value: v as number } })
+						.run();
+			}
+		});
+	}
+}
+
+/** A factor as the settings send it: checked and brought to its kind's shape. */
+export function saveFactor(db: Db, b: Record<string, unknown>): number {
+	const name = typeof b.name === 'string' ? b.name.trim() : '';
+	if (!name || name.length > 40) throw new InputError('Название — от 1 до 40 знаков');
+	const kind = b.kind;
+	if (kind !== 'number' && kind !== 'scale' && kind !== 'yesno') throw new InputError('Вид замера: число, шкала или да/нет');
+	const lagDays = Number(b.lagDays ?? 0);
+	if (!Number.isInteger(lagDays) || lagDays < 0 || lagDays > 14) throw new InputError('Действует после — от 0 до 14 дней');
+	const row = {
+		name,
+		kind: kind as FactorKind,
+		unit: '',
+		min: 0,
+		max: 1,
+		step: 1,
+		levels: null as string | null,
+		direction: 'above' as 'above' | 'below',
+		threshold: 1,
+		lagDays,
+		onChart: b.onChart !== false
+	};
+	if (kind === 'number') {
+		const [min, max, step, threshold] = [b.min, b.max, b.step, b.threshold].map(Number);
+		if (![min, max, step, threshold].every(Number.isFinite)) throw new InputError('Границы — числа');
+		if (min >= max) throw new InputError('«От» меньше, чем «до»');
+		if (step <= 0 || step > max - min) throw new InputError('Шаг больше нуля и не больше размаха');
+		if (threshold < min || threshold > max) throw new InputError('Граница — внутри диапазона');
+		Object.assign(row, { unit: typeof b.unit === 'string' ? b.unit.trim().slice(0, 10) : '', min, max, step, threshold, direction: b.direction === 'below' ? 'below' : 'above' });
+	} else if (kind === 'scale') {
+		const levels = Array.isArray(b.levels) ? b.levels.map((x) => String(x).trim()).filter(Boolean) : [];
+		if (levels.length < 2 || levels.length > 6 || levels.some((x) => x.length > 20)) throw new InputError('Шкала — от 2 до 6 уровней, каждый до 20 знаков');
+		const threshold = Number(b.threshold);
+		if (!Number.isInteger(threshold) || threshold < 0 || threshold >= levels.length) throw new InputError('Граница — один из уровней');
+		Object.assign(row, { levels: JSON.stringify(levels), max: levels.length - 1, threshold, direction: b.direction === 'below' ? 'below' : 'above' });
+	}
+	if (b.id !== undefined && b.id !== null) {
+		const id = Number(b.id);
+		const cur = factorList(db).find((f) => f.id === id);
+		if (!cur) throw new InputError('Фактор не найден');
+		const used = db.select({ n: count() }).from(bpFactorValues).where(eq(bpFactorValues.factorId, id)).get()!.n;
+		if (used && cur.kind !== kind) throw new InputError('У фактора уже есть записи — вид замера не меняется; заведите новый');
+		db.update(bpFactors).set(row).where(eq(bpFactors.id, id)).run();
+		return id;
+	}
+	const last = factorList(db).at(-1)?.sortOrder ?? -1;
+	return db
+		.insert(bpFactors)
+		.values({ ...row, sortOrder: last + 1 })
+		.returning({ id: bpFactors.id })
+		.get().id;
+}
+
+/** Deleted is hidden from the day and the chart; its history stays and it can come back. */
+export function archiveFactor(db: Db, id: unknown, on: boolean) {
+	if (!Number.isInteger(id)) throw new InputError('Неверный идентификатор');
+	db.update(bpFactors)
+		.set({ archivedAt: on ? new Date().toISOString() : null })
+		.where(eq(bpFactors.id, id as number))
+		.run();
+}
+
+export function orderFactors(db: Db, ids: unknown) {
+	if (!Array.isArray(ids) || !ids.every(Number.isInteger)) throw new InputError('Ожидался список');
+	db.transaction((tx) => ids.forEach((id, i) => tx.update(bpFactors).set({ sortOrder: i }).where(eq(bpFactors.id, id)).run()));
 }

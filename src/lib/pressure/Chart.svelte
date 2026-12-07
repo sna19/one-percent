@@ -1,24 +1,29 @@
 <script lang="ts">
-	import Coffee from '@lucide/svelte/icons/coffee';
-	import Zap from '@lucide/svelte/icons/zap';
-	import Moon from '@lucide/svelte/icons/moon';
 	import { addDays, diffDays, type DateStr } from '../dates.js';
-	import { bp, SLOT_LABEL, STRESS_LABEL, TARGET, type BpDay, type Sitting } from '../pressure.js';
+	import { bp, factorDays, hits, SLOT_LABEL, TARGET, valueLabel, type Factor, type FactorValue, type Sitting } from '../pressure.js';
 
 	/**
 	 * The trend: the upper and the lower number as two lines on one scale (mmHg), the aim 120/80 as dashed lines,
-	 * a morning as a filled point and an evening as a ring. Under it, on the same days, what the day was like:
-	 * coffee, stress, sleep — darker is more coffee, more stress, less sleep. A finger or the mouse on the chart
-	 * shows the nearest sitting with its day; a tap on a day's cells opens that day.
+	 * a morning as a filled point and an evening as a ring. Under it, on the same days, a lane per factor shown:
+	 * darker is further past its border (more coffee, less sleep); a dashed cell is an after-day of a factor that hit
+	 * earlier. A factor in focus paints its days behind the lines — do the numbers rise on them? A finger on the chart
+	 * shows the nearest sitting with its day; a tap on a day's cell opens that day, on a lane's name — focuses it.
 	 */
 	interface Props {
 		list: Sitting[];
-		days: Map<DateStr, BpDay>;
+		/** the lanes: the factors chosen for the chart */
+		factors: Factor[];
+		/** every factor in use: the tooltip tells them all */
+		allFactors: Factor[];
+		values: FactorValue[];
+		notes: Map<DateStr, string>;
 		from: DateStr;
 		to: DateStr;
+		focus: Factor | null;
+		onfocus: (f: Factor) => void;
 		onday: (date: DateStr) => void;
 	}
-	let { list, days, from, to, onday }: Props = $props();
+	let { list, factors, allFactors, values, notes, from, to, focus, onfocus, onday }: Props = $props();
 
 	let width = $state(0);
 	const L = 34;
@@ -26,9 +31,10 @@
 	const T = 10;
 	const PH = 190;
 	const XL = 20;
-	const LANE = 20;
+	const LANE = 30;
+	const CELL = 14;
 	const lanesTop = T + PH + XL;
-	const H = lanesTop + LANE * 3 + 2;
+	const H = $derived(lanesTop + LANE * factors.length + (factors.length ? 2 : 0));
 	const pw = $derived(Math.max(width - L - R, 10));
 	const n = $derived(Math.max(diffDays(from, to) + 1, 1));
 	const dayW = $derived(pw / n);
@@ -54,17 +60,30 @@
 	});
 	const line = (key: 'sys' | 'dia') => list.map((s, i) => `${i ? 'L' : 'M'}${x(s.date, s.slot).toFixed(1)},${y(s[key]).toFixed(1)}`).join('');
 	const dense = $derived(list.length > 60 || dayW < 9);
-
-	// the day cells: darker is more coffee, more stress, less sleep
 	const allDays = $derived(Array.from({ length: n }, (_, i) => addDays(from, i)));
-	const coffeeA = (c: number | null) => (c === null ? 0 : c === 0 ? 0.06 : Math.min(0.15 + c * 0.17, 0.75));
-	const stressA = (s: number | null) => (s === null ? 0 : [0.06, 0.38, 0.75][s]);
-	const sleepA = (h: number | null) => (h === null ? 0 : h < 5 ? 0.75 : h < 6 ? 0.5 : h < 7 ? 0.28 : 0.06);
-	const lanes = [
-		{ key: 'coffee', icon: Coffee, label: 'Кофе', a: (d?: BpDay) => coffeeA(d?.coffee ?? null), text: (d?: BpDay) => (d?.coffee != null ? String(d.coffee) : '') },
-		{ key: 'stress', icon: Zap, label: 'Волнение', a: (d?: BpDay) => stressA(d?.stress ?? null), text: (d?: BpDay) => (d?.stress ? '!'.repeat(d.stress) : '') },
-		{ key: 'sleep', icon: Moon, label: 'Сон', a: (d?: BpDay) => sleepA(d?.sleep ?? null), text: (d?: BpDay) => (d?.sleep != null ? String(d.sleep).replace('.', ',') : '') }
-	] as const;
+
+	/** how dark a day's cell is: past the border 0.5–0.8, short of it 0.1–0.35, the closer the darker */
+	function shade(f: Factor, v: number): number {
+		if (f.kind === 'yesno') return v ? 0.75 : 0;
+		const span = (a: number, b: number) => Math.min(Math.max(a / (b || 1), 0), 1);
+		if (f.direction === 'above')
+			return hits(f, v) ? 0.5 + 0.3 * span(v - f.threshold, f.max - f.threshold) : 0.1 + 0.25 * span(v - f.min, f.threshold - f.min);
+		return hits(f, v) ? 0.5 + 0.3 * span(f.threshold - v, f.threshold - f.min) : 0.35 - 0.25 * span(v - f.threshold, f.max - f.threshold);
+	}
+	const short = (f: Factor, v: number) => (f.kind === 'yesno' ? (v ? '✓' : '') : f.kind === 'scale' ? '•'.repeat(v) : String(v).replace('.', ','));
+
+	const lanes = $derived(
+		factors.map((f) => {
+			const own = new Map(values.filter((v) => v.factorId === f.id).map((v) => [v.date, v.value]));
+			return { f, own, state: factorDays(f, values, allDays) };
+		})
+	);
+	/** the focused factor's days, behind the lines */
+	const bands = $derived.by(() => {
+		if (!focus) return [];
+		const st = factorDays(focus, values, allDays);
+		return allDays.map((d, i) => [d, i] as const).filter(([d]) => st.get(d) === 'with');
+	});
 
 	// the crosshair: the nearest sitting to the finger
 	let hover = $state<Sitting | null>(null);
@@ -79,9 +98,25 @@
 		}
 		hover = bd < Math.max(dayW, 24) ? best : null;
 	}
-	const hd = $derived(hover ? days.get(hover.date) : undefined);
+	/** what the hovered day was like: every factor noted, and those still acting from an earlier day */
+	const hoverFactors = $derived.by(() => {
+		if (!hover) return [];
+		const d = hover.date;
+		const out: string[] = [];
+		for (const f of allFactors) {
+			const own = values.find((v) => v.factorId === f.id && v.date === d);
+			if (own && (f.kind !== 'yesno' || own.value)) out.push(f.kind === 'yesno' ? f.name : `${f.name}: ${valueLabel(f, own.value)}`);
+			else if (f.lagDays) {
+				const back = values
+					.filter((v) => v.factorId === f.id && v.date < d && hits(f, v.value) && diffDays(v.date, d) <= f.lagDays)
+					.map((v) => diffDays(v.date, d));
+				if (back.length) out.push(`${f.name}: ${Math.min(...back)} дн. назад`);
+			}
+		}
+		return out;
+	});
 	const fmtLong = new Intl.DateTimeFormat('ru', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'UTC' });
-	const tipLeft = $derived(hover ? Math.min(Math.max(x(hover.date, hover.slot) - 90, 0), Math.max(width - 180, 0)) : 0);
+	const tipLeft = $derived(hover ? Math.min(Math.max(x(hover.date, hover.slot) - 95, 0), Math.max(width - 190, 0)) : 0);
 </script>
 
 <div class="chart" bind:clientWidth={width}>
@@ -91,9 +126,13 @@
 		<li><i class="pt"></i>утро</li>
 		<li><i class="pt ring"></i>вечер</li>
 		<li><i class="ln aim"></i>цель {TARGET.sys}/{TARGET.dia}</li>
+		{#if focus}<li><i class="band"></i>дни «{focus.name}»</li>{/if}
 	</ul>
 	{#if width}
 		<svg {width} height={H} role="img" aria-label="Давление по дням: {list.length} замеров, цель {TARGET.sys}/{TARGET.dia}. Таблица — «Для врача» в меню.">
+			{#each bands as [d, i] (d)}
+				<rect class="band" x={L + i * dayW} y={T} width={dayW} height={PH} />
+			{/each}
 			{#each ticks as t (t)}
 				<line class="grid" x1={L} x2={L + pw} y1={y(t)} y2={y(t)} />
 				<text class="ax" x={L - 6} y={y(t) + 4} text-anchor="end">{t}</text>
@@ -114,15 +153,33 @@
 				{/if}
 			{/each}
 			<rect class="hit" x={L} y={T} width={pw} height={PH} role="presentation" onpointermove={pick} onpointerdown={pick} onpointerleave={() => (hover = null)} />
-			{#each lanes as ln, li (ln.key)}
-				<g class="lane">
-					<foreignObject x={8} y={lanesTop + li * LANE + 2} width={18} height={16}><span class="licon" title={ln.label}><ln.icon size={14} /></span></foreignObject>
+			{#each lanes as ln, li (ln.f.id)}
+				{@const top = lanesTop + li * LANE}
+				{@const focused = focus?.id === ln.f.id}
+				<g class="lane" class:focused>
+					<text
+						class="lname"
+						x={L}
+						y={top + 10}
+						role="button"
+						tabindex="0"
+						aria-pressed={focused}
+						aria-label="{ln.f.name}: {focused ? 'снять выделение' : 'выделить дни на графике'}"
+						onclick={() => onfocus(ln.f)}
+						onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && onfocus(ln.f)}>{ln.f.name}{ln.f.lagDays ? ` · и ${ln.f.lagDays} дн. после` : ''}</text
+					>
 					{#each allDays as d, i (d)}
-						{@const dd = days.get(d)}
-						{@const a = ln.a(dd)}
-						<rect class="cell" class:empty={!a} x={L + i * dayW + (dayW > 6 ? 1 : 0)} y={lanesTop + li * LANE + 2} width={Math.max(dayW - (dayW > 6 ? 2 : 0), 1)} height={LANE - 4} rx={dayW > 6 ? 3 : 0} style:--a={a} role="button" tabindex="-1" aria-label="{dayLabel(d)}: {ln.label}" onclick={() => onday(d)} onkeydown={() => {}} />
-						{#if dayW >= (ln.key === 'sleep' ? 24 : 15) && ln.text(dd)}
-							<text class="ctext" class:inv={a > 0.4} x={L + (i + 0.5) * dayW} y={lanesTop + li * LANE + 14} text-anchor="middle">{ln.text(dd)}</text>
+						{@const v = ln.own.get(d)}
+						{@const a = v === undefined ? 0 : shade(ln.f, v)}
+						{@const lag = !a && ln.state.get(d) === 'with'}
+						{@const cx = L + i * dayW + (dayW > 6 ? 1 : 0)}
+						{@const cw = Math.max(dayW - (dayW > 6 ? 2 : 0), 1)}
+						<rect class="cell" class:empty={!a && !lag} class:lag x={cx} y={top + 13} width={cw} height={CELL} rx={dayW > 6 ? 3 : 0} style:--a={a} role="button" tabindex="-1" aria-label="{dayLabel(d)}: {ln.f.name}" onclick={() => onday(d)} onkeydown={() => {}} />
+						{#if v !== undefined && a}
+							{@const t = short(ln.f, v)}
+							{#if t && dayW >= t.length * 6.5 + 6}
+								<text class="ctext" class:inv={a > 0.4} x={L + (i + 0.5) * dayW} y={top + 24} text-anchor="middle">{t}</text>
+							{/if}
 						{/if}
 					{/each}
 				</g>
@@ -132,12 +189,8 @@
 			<div class="tip" style:left="{tipLeft}px" role="status">
 				<b>{fmtLong.format(new Date(`${hover.date}T00:00:00Z`))} · {SLOT_LABEL[hover.slot]} {hover.time}</b>
 				<span class="val">{bp(hover)}{#if hover.pulse}<small> · пульс {hover.pulse}</small>{/if}{#if hover.n > 1}<small> · ср. из {hover.n}</small>{/if}</span>
-				{#if hd}
-					<span class="f">
-						{[hd.coffee != null ? `кофе ${hd.coffee}` : '', hd.stress != null ? STRESS_LABEL[hd.stress] : '', hd.sleep != null ? `сон ${String(hd.sleep).replace('.', ',')} ч` : ''].filter(Boolean).join(' · ')}
-					</span>
-					{#if hd.note}<span class="f">{hd.note}</span>{/if}
-				{/if}
+				{#if hoverFactors.length}<span class="f">{hoverFactors.join(' · ')}</span>{/if}
+				{#if notes.get(hover.date)}<span class="f">{notes.get(hover.date)}</span>{/if}
 			</div>
 		{/if}
 	{/if}
@@ -149,12 +202,14 @@
 		--sys: #2a78d6;
 		--dia: #eb6834;
 		--f: #1d1d1f;
+		--band: #eda100;
 	}
 	@media (prefers-color-scheme: dark) {
 		.chart {
 			--sys: #3987e5;
 			--dia: #d95926;
 			--f: #f2f2f4;
+			--band: #f2b630;
 		}
 	}
 	svg {
@@ -204,6 +259,16 @@
 		box-sizing: border-box;
 		background: none;
 		border: 2px solid var(--muted);
+	}
+	.legend .band {
+		width: 12px;
+		height: 12px;
+		border-radius: 3px;
+		background: color-mix(in srgb, var(--band) 30%, transparent);
+	}
+	rect.band {
+		fill: var(--band);
+		fill-opacity: 0.16;
 	}
 	.grid {
 		stroke: var(--line);
@@ -260,16 +325,44 @@
 		fill: transparent;
 		cursor: crosshair;
 	}
+	.lname {
+		fill: var(--muted);
+		font-size: 11px;
+		cursor: pointer;
+	}
+	.lname:focus-visible {
+		outline: none;
+		text-decoration: underline;
+	}
+	.focused .lname {
+		fill: var(--text);
+		font-weight: 700;
+	}
 	.cell {
 		fill: var(--f);
 		fill-opacity: var(--a);
 		cursor: pointer;
+	}
+	.focused .cell {
+		fill: var(--band);
 	}
 	.cell.empty {
 		fill: none;
 		stroke: var(--line);
 		stroke-width: 1;
 		stroke-dasharray: 2 2;
+	}
+	.cell.lag {
+		fill: var(--f);
+		fill-opacity: 0.08;
+		stroke: var(--muted);
+		stroke-width: 1;
+		stroke-dasharray: 3 2;
+	}
+	.focused .cell.lag {
+		fill: var(--band);
+		fill-opacity: 0.25;
+		stroke: var(--band);
 	}
 	.ctext {
 		fill: var(--text);
@@ -280,9 +373,8 @@
 	.ctext.inv {
 		fill: var(--bg);
 	}
-	.licon {
-		display: inline-flex;
-		color: var(--muted);
+	.focused .ctext.inv {
+		fill: #1d1d1f;
 	}
 	.tip {
 		position: absolute;
@@ -290,7 +382,7 @@
 		z-index: 2;
 		display: grid;
 		gap: 2px;
-		width: 180px;
+		width: 190px;
 		box-sizing: border-box;
 		padding: 8px 10px;
 		border: 1px solid var(--line);
