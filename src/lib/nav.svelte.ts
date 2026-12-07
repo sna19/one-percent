@@ -1,3 +1,11 @@
+import type { Component } from 'svelte';
+import InboxIcon from '@lucide/svelte/icons/inbox';
+import Sun from '@lucide/svelte/icons/sun';
+import CalendarDays from '@lucide/svelte/icons/calendar-days';
+import Target from '@lucide/svelte/icons/target';
+import LinkIcon from '@lucide/svelte/icons/link';
+import HeartPulse from '@lucide/svelte/icons/heart-pulse';
+import SettingsIcon from '@lucide/svelte/icons/settings';
 import type { DateStr } from './dates.js';
 
 /**
@@ -6,10 +14,40 @@ import type { DateStr } from './dates.js';
  * a second tap on the active tab goes to its root. The memory lives in this module: it survives moving
  * between screens, not a reload — a cold start opens on «Сегодня» as before (Spec 004).
  */
-export type Tab = 'inbox' | 'today' | 'week' | 'goals' | 'links';
+export type Tab = 'inbox' | 'today' | 'week' | 'goals' | 'links' | 'pressure' | 'settings';
 
-export const ROOT: Record<Tab, string> = { inbox: '/?tab=inbox', today: '/', week: '/?tab=week', goals: '/goals', links: '/links' };
+export const ROOT: Record<Tab, string> = {
+	inbox: '/?tab=inbox',
+	today: '/',
+	week: '/?tab=week',
+	goals: '/goals',
+	links: '/links',
+	pressure: '/pressure',
+	settings: '/settings'
+};
 const isTab = (t: string | null): t is Tab => !!t && t in ROOT;
+
+/**
+ * The bar is the standard of all the owner's apps (owner 7.12.2026: «снизу, иконки, три точки, остальное меню»):
+ * up to four chosen sections as icons, «⋯ Ещё» with the rest as tiles, the order set in «Приложение».
+ */
+export interface NavItem {
+	tab: Tab;
+	label: string;
+	icon: Component<{ size?: number; strokeWidth?: number }>;
+}
+export const NAV_ITEMS: NavItem[] = [
+	{ tab: 'inbox', label: 'Входящие', icon: InboxIcon },
+	{ tab: 'today', label: 'Сегодня', icon: Sun },
+	{ tab: 'week', label: 'Неделя', icon: CalendarDays },
+	{ tab: 'goals', label: 'Цели', icon: Target },
+	{ tab: 'links', label: 'Ссылки', icon: LinkIcon },
+	{ tab: 'pressure', label: 'Давление', icon: HeartPulse },
+	{ tab: 'settings', label: 'Настройки', icon: SettingsIcon }
+];
+/** the doctor's two weeks: the pressure twice a day is one tap away; the inbox moves into «Ещё» with its count */
+export const BAR_DEFAULT: Tab[] = ['today', 'week', 'goals', 'pressure'];
+export const BAR_MAX = 4;
 
 /** The tab a screen belongs to: a root by its ?tab, a nested screen by ?from, otherwise the stack it was opened in. */
 type Loc = { pathname: string; search: string; searchParams: { get(name: string): string | null } };
@@ -17,6 +55,7 @@ type Loc = { pathname: string; search: string; searchParams: { get(name: string)
 export function tabOf(url: Loc, current: Tab): Tab {
 	if (url.pathname === '/goals') return 'goals';
 	if (url.pathname === '/links') return 'links';
+	if (url.pathname === '/pressure') return 'pressure';
 	if (url.pathname === '/') {
 		const t = url.searchParams.get('tab');
 		// #27: «Все практики» left the tab bar — it belongs to the tab it was opened from
@@ -27,13 +66,25 @@ export function tabOf(url: Loc, current: Tab): Tab {
 		return isTab(t) ? t : 'today';
 	}
 	const f = url.searchParams.get('from');
-	return isTab(f) ? f : current;
+	if (isTab(f)) return f;
+	// «Настройки» opened from «Ещё» is a section of its own; opened by the gear of a screen it stays in that stack
+	if (url.pathname === '/settings') return 'settings';
+	return current;
 }
 
 export const keyOf = (url: Loc) => url.pathname + url.search;
 
+/** the bar kept on the device: a phone and a desk may want different ones */
+export function cleanBar(list: unknown): Tab[] {
+	const out = [...new Set((Array.isArray(list) ? list : []).filter((x): x is Tab => typeof x === 'string' && isTab(x)))].slice(0, BAR_MAX);
+	return out.length ? out : [...BAR_DEFAULT];
+}
+const BAR_KEY = 'one-percent-nav-bar';
+
 class Nav {
 	tab = $state<Tab>('today');
+	/** the sections on the bar, in the owner's order; the rest are under «Ещё» */
+	bar = $state<Tab[]>([...BAR_DEFAULT]);
 	/** the last screen of each tab's stack */
 	last: Partial<Record<Tab, string>> = {};
 	/** scroll position of each screen, by path and query */
@@ -58,6 +109,30 @@ class Nav {
 			else requestAnimationFrame(go);
 		};
 		requestAnimationFrame(go);
+	}
+
+	loadBar() {
+		try {
+			const raw = localStorage.getItem(BAR_KEY);
+			if (raw) this.bar = cleanBar(JSON.parse(raw));
+		} catch {
+			/* private mode: the usual bar */
+		}
+	}
+	setBar(list: Tab[]) {
+		this.bar = cleanBar(list);
+		try {
+			localStorage.setItem(BAR_KEY, JSON.stringify(this.bar));
+		} catch {
+			/* private mode */
+		}
+	}
+	/** one place up or down; the edge stays the edge */
+	moveInBar(i: number, d: -1 | 1) {
+		const list = [...this.bar];
+		if (i + d < 0 || i + d >= list.length) return;
+		[list[i], list[i + d]] = [list[i + d], list[i]];
+		this.setBar(list);
 	}
 }
 

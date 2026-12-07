@@ -1,8 +1,19 @@
-/** Spec 007 A — «‹ previous screen»: nested screens get ?from=today|week|all and go back to that tab. */
-const TABS: Record<string, string> = { today: 'Сегодня', week: 'Неделя', all: 'Все практики', inbox: 'Входящие', goals: 'Цели', links: 'Ссылки' };
+/** Spec 007 A — «‹ previous screen»: nested screens get ?from=<tab> and go back to that tab. */
+const TABS: Record<string, string> = {
+	today: 'Сегодня',
+	week: 'Неделя',
+	all: 'Все практики',
+	inbox: 'Входящие',
+	goals: 'Цели',
+	links: 'Ссылки',
+	pressure: 'Давление',
+	settings: 'Настройки'
+};
+type From = 'today' | 'week' | 'all' | 'inbox' | 'goals' | 'links' | 'pressure' | 'settings';
 
-export function backFrom(search: { get(name: string): string | null }, fallback: 'today' | 'week' | 'all' | 'inbox' | 'goals' | 'links' = 'today') {
+export function backFrom(search: { get(name: string): string | null }, fallback: From = 'today') {
 	const from = search.get('from') ?? fallback;
 	const tab = from in TABS ? from : fallback;
-	return { label: TABS[tab], href: tab === 'today' ? '/' : tab === 'goals' || tab === 'links' ? `/${tab}` : `/?tab=${tab}` };
+	const own = tab === 'goals' || tab === 'links' || tab === 'pressure' || tab === 'settings';
+	return { label: TABS[tab], href: tab === 'today' ? '/' : own ? `/${tab}` : `/?tab=${tab}` };
 }

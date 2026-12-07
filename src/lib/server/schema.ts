@@ -278,3 +278,33 @@ export const steps = sqliteTable('steps', {
 	createdAt: createdAt(),
 	doneAt: text('done_at')
 });
+
+/**
+ * Blood pressure (owner 7.12.2026: «врач сказал замерять два раза в день, утром и вечером, через две недели показать»):
+ * each reading as taken; several in one sitting are averaged when shown.
+ */
+export const bpReadings = sqliteTable('bp_readings', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	/** the owner's local day */
+	date: text('date').notNull(),
+	slot: text('slot', { enum: ['morning', 'evening'] }).notNull(),
+	/** 'HH:MM', local */
+	time: text('time').notNull(),
+	sys: integer('sys').notNull(),
+	dia: integer('dia').notNull(),
+	pulse: integer('pulse'),
+	note: text('note'),
+	createdAt: createdAt()
+});
+
+/** What the day was like next to its readings: coffee, stress, sleep, a few words. */
+export const bpDays = sqliteTable('bp_days', {
+	date: text('date').primaryKey(),
+	/** cups */
+	coffee: integer('coffee'),
+	/** 0 calm · 1 some · 2 strong */
+	stress: integer('stress'),
+	/** hours slept the night before */
+	sleep: real('sleep'),
+	note: text('note')
+});

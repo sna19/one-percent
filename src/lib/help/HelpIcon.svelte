@@ -23,6 +23,8 @@
 	import CalendarArrowRight from '@lucide/svelte/icons/calendar-arrow-right';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import BadgeCheck from '@lucide/svelte/icons/badge-check';
+	import Stethoscope from '@lucide/svelte/icons/stethoscope';
+	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -53,7 +55,9 @@
 		flag: Flag,
 		when: CalendarArrowRight,
 		sliders: SlidersHorizontal,
-		'badge-check': BadgeCheck
+		'badge-check': BadgeCheck,
+		stethoscope: Stethoscope,
+		'heart-pulse': HeartPulse
 	};
 	const Icon = $derived(MAP[name]);
 </script>

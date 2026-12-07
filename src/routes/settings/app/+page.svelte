@@ -4,6 +4,12 @@
 	import Minus from '@lucide/svelte/icons/minus';
 	import Plus from '@lucide/svelte/icons/plus';
 	import CircleHelp from '@lucide/svelte/icons/circle-help';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import X from '@lucide/svelte/icons/x';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import { BAR_DEFAULT, BAR_MAX, NAV_ITEMS, nav } from '#lib/nav.svelte.js';
 	import TopBar from '#lib/TopBar.svelte';
 	import { backFrom } from '#lib/back.js';
 	import { appSettings, setAppSettings } from '#lib/appSettings.svelte.js';
@@ -23,6 +29,14 @@
 	// lowering «Цели в фокусе» below this week's ★: which to take off
 	let over = $state<{ start: string; max: number; goals: { id: number; title: string }[] } | null>(null);
 	let keep = $state<number[]>([]);
+
+	// the bar at the bottom (lib/nav.svelte.ts): kept on the device; «Настроить панель» of «Ещё» leads here
+	const barItems = $derived(nav.bar.map((t) => NAV_ITEMS.find((x) => x.tab === t)!).filter(Boolean));
+	let navEl = $state<HTMLElement | null>(null);
+	onMount(() => {
+		nav.loadBar();
+		if (location.hash === '#nav') navEl?.scrollIntoView({ block: 'start' });
+	});
 
 	onMount(async () => {
 		const r = await fetch('/api/app-settings').catch(() => undefined);
@@ -85,6 +99,31 @@
 	<TopBar help="settings-app" title="Приложение" back={page.url.searchParams.get('from') ? backFrom(page.url.searchParams) : { label: 'Настройки', href: '/settings' }} />
 	<p class="lead">Правила приложения в одном месте. У каждого — «?»: что меняет и почему такое значение по умолчанию.</p>
 	{#if error}<p class="err" role="alert">{error}</p>{/if}
+
+	<section id="nav" bind:this={navEl}>
+		<h2>Панель внизу</h2>
+		<ul class="list bar">
+			{#each barItems as m, i (m.tab)}
+				<li>
+					<span class="bic"><m.icon size={20} /></span><span class="grow">{m.label}</span>
+					<button class="ib" aria-label="Выше: {m.label}" title="Выше" disabled={i === 0} onclick={() => nav.moveInBar(i, -1)}><ArrowUp size={18} /></button>
+					<button class="ib" aria-label="Ниже: {m.label}" title="Ниже" disabled={i === barItems.length - 1} onclick={() => nav.moveInBar(i, 1)}><ArrowDown size={18} /></button>
+					<button class="ib" aria-label="Убрать в «Ещё»: {m.label}" title="Убрать в «Ещё»" disabled={barItems.length === 1} onclick={() => nav.setBar(nav.bar.filter((t) => t !== m.tab))}><X size={18} /></button>
+				</li>
+			{/each}
+			<li class="morei"><span class="bic"><Ellipsis size={20} /></span><span class="grow">Ещё — остальные разделы</span></li>
+		</ul>
+		{#if nav.bar.length < BAR_MAX}
+			<div class="addbar">
+				{#each NAV_ITEMS.filter((x) => !nav.bar.includes(x.tab)) as m (m.tab)}
+					<button onclick={() => nav.setBar([...nav.bar, m.tab])}><Plus size={14} /><m.icon size={16} /> {m.label}</button>
+				{/each}
+			</div>
+		{:else}
+			<p class="hint">На панели {BAR_MAX} раздела — уберите один, чтобы поставить другой.</p>
+		{/if}
+		{#if nav.bar.join() !== BAR_DEFAULT.join()}<button class="reset" onclick={() => nav.setBar([...BAR_DEFAULT])}><RotateCcw size={13} /> Панель по умолчанию</button>{/if}
+	</section>
 
 	{#each GROUPS as g (g.key)}
 		{@const list = SETTINGS.filter((s) => s.group === g.key)}
@@ -153,6 +192,61 @@
 		max-width: 560px;
 		margin: 0 auto;
 		padding: 0 16px calc(env(safe-area-inset-bottom) + 32px);
+	}
+	#nav {
+		scroll-margin-top: 70px;
+	}
+	.bar li {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 44px;
+		padding: 2px 6px 2px 14px;
+	}
+	.bic {
+		display: inline-flex;
+		color: var(--muted);
+	}
+	.ib {
+		width: 40px;
+		height: 40px;
+		display: inline-grid;
+		place-items: center;
+		border: none;
+		border-radius: 10px;
+		background: none;
+		color: var(--text);
+		cursor: pointer;
+	}
+	.ib:disabled {
+		opacity: 0.3;
+		cursor: default;
+	}
+	.morei {
+		color: var(--muted);
+	}
+	.addbar {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.addbar button {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-height: 36px;
+		padding: 0 12px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: var(--surface);
+		font-size: 14px;
+		cursor: pointer;
+	}
+	.hint {
+		margin: 8px 0 0;
+		font-size: 13px;
+		color: var(--muted);
 	}
 	.lead {
 		margin: 0 0 8px;
