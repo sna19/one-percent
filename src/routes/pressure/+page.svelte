@@ -6,6 +6,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Timer from '@lucide/svelte/icons/timer';
 	import TopBar from '#lib/TopBar.svelte';
 	import Chart from '#lib/pressure/Chart.svelte';
 	import ReadingForm from '#lib/pressure/ReadingForm.svelte';
@@ -24,7 +25,7 @@
 	let data = $state<{ readings: Reading[]; days: BpDay[]; factors: Factor[]; values: FactorValue[] } | null>(null);
 	let error = $state<string | null>(null);
 	let today = $state(todayStr());
-	let saved = $state<{ sys: number; dia: number; slot: Slot } | null>(null);
+	let saved = $state<{ sys: number; dia: number; slot: Slot; date: string; at: number } | null>(null);
 	let openDay = $state<string | null>(null);
 	let editing = $state<number | null>(null);
 	const doctor = $derived(page.url.searchParams.get('view') === 'doctor');
@@ -70,7 +71,7 @@
 	}
 	async function add(x: ReadingInput) {
 		const e = await post({ action: 'add', ...x });
-		if (!e) saved = { sys: x.sys, dia: x.dia, slot: x.slot };
+		if (!e) saved = { sys: x.sys, dia: x.dia, slot: x.slot, date: x.date, at: Date.now() };
 		return e;
 	}
 	const setDay = (date: string, patch: Record<string, unknown>) => post({ action: 'day', date, ...patch }).then((e) => (error = e));
@@ -107,6 +108,23 @@
 	}
 	const eff = $derived(effects(shown, active, values, from, today));
 	const todays = $derived(all.filter((s) => s.date === today));
+	/**
+	 * Two readings in a row (owner 8.12.2026, from a doctor's advice: «делал по 2 замера подряд»): after the first of a
+	 * sitting — a minute's countdown to the second; after the second — their average, which the chart and the table use.
+	 */
+	const PAUSE = 60;
+	const savedSit = $derived(saved ? all.find((s) => s.date === saved!.date && s.slot === saved!.slot) : undefined);
+	let now = $state(Date.now());
+	const left = $derived(saved ? Math.max(0, PAUSE - Math.floor((now - saved.at) / 1000)) : 0);
+	$effect(() => {
+		if (!saved || savedSit?.n !== 1) return;
+		now = Date.now();
+		const t = setInterval(() => {
+			now = Date.now();
+			if (saved && now - saved.at >= PAUSE * 1000) clearInterval(t);
+		}, 1000);
+		return () => clearInterval(t);
+	});
 
 	/** the days of the period, the latest first: their sittings and notes */
 	const rows = $derived.by(() => {
@@ -156,7 +174,7 @@
 
 {#snippet sitting(s: Sitting | undefined)}
 	{#if s}
-		<span class="sv num" class:aim={inTarget(s)}>{bp(s)}{#if inTarget(s)}<Check size={13} aria-label="в цели" />{/if}</span>
+		<span class="sv num" class:aim={inTarget(s)}>{bp(s)}{#if inTarget(s)}<Check size={13} aria-label="в цели" />{/if}{#if s.n > 1}<small class="nn" title="среднее из {s.n} замеров">×{s.n}</small>{/if}</span>
 	{:else}
 		<span class="sv none">—</span>
 	{/if}
@@ -241,7 +259,7 @@
 				<span class="ts">
 					{#each ['morning', 'evening'] as const as s (s)}
 						{@const t = todays.find((x) => x.slot === s)}
-						<span class:done={!!t}>{SLOT_LABEL[s]}: {#if t}<b class="num">{bp(t)}</b>{:else}—{/if}</span>
+						<span class:done={!!t}>{SLOT_LABEL[s]}: {#if t}<b class="num">{bp(t)}</b>{#if t.n > 1}<small class="nn" title="среднее из {t.n} замеров">×{t.n}</small>{/if}{:else}—{/if}</span>
 					{/each}
 				</span>
 			</div>
@@ -251,7 +269,15 @@
 					Записано: <b class="num">{bp(saved)}</b> · {SLOT_LABEL[saved.slot]} ·
 					{#if inTarget(saved)}в цели <Check size={14} />{:else}выше цели на {over(saved)}{/if}
 				</p>
-				{#if isVeryHigh(saved)}<p class="warn" role="alert">Очень высокое. Посидите спокойно пять минут и измерьте снова; если держится — свяжитесь с врачом.</p>{/if}
+				{#if isVeryHigh(saved)}<p class="warn" role="alert">Очень высокое. Посидите спокойно пять минут и измерьте снова; если держится — свяжитесь с врачом.</p>
+				{:else if savedSit?.n === 1}
+					<p class="second" role="status">
+						<Timer size={16} />
+						{#if left > 0}<span>Второй замер — через <b class="num">{left} с</b>: сидите спокойно, рука на столе.</span>{:else}<span><b>Пора второй замер</b> — запишите его так же.</span>{/if}
+					</p>
+				{:else if savedSit && savedSit.n > 1}
+					<p class="second" role="status"><Check size={16} /><span>{savedSit.n} замера подряд — в график и таблицу идёт среднее <b class="num">{bp(savedSit)}</b>.</span></p>
+				{/if}
 			{/if}
 		</section>
 
@@ -457,6 +483,27 @@
 	.saved :global(svg) {
 		vertical-align: -2px;
 	}
+	.second {
+		display: flex;
+		align-items: flex-start;
+		gap: 6px;
+		margin: 8px 0 0;
+		padding: 8px 10px;
+		border-radius: 10px;
+		background: var(--bg);
+		font-size: 14px;
+	}
+	.second :global(svg) {
+		flex: none;
+		margin-top: 2px;
+		color: var(--muted);
+	}
+	.nn {
+		margin-left: 2px;
+		font-size: 11px;
+		font-weight: 400;
+		color: var(--muted);
+	}
 	.warn {
 		margin: 8px 0 0;
 		padding: 8px 10px;
@@ -622,7 +669,7 @@
 	}
 	.drow {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 5.4em 5.4em 18px;
+		grid-template-columns: minmax(0, 1fr) 6.2em 6.2em 18px;
 		align-items: center;
 		gap: 2px 8px;
 		width: 100%;

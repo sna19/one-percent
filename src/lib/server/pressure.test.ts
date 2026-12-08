@@ -22,12 +22,14 @@ describe('pressure records', () => {
 		deleteReading(db, id);
 		expect(pressureData(db).readings).toHaveLength(1);
 	});
-	it('starts with coffee, stress and sleep; a day keeps its words and values, null clears one', () => {
+	it('starts with coffee, stress, sleep, a workout and salty food; a day keeps its words and values, null clears one', () => {
 		const { db } = openDb(':memory:');
-		expect(pressureData(db).factors.map((f) => [f.id, f.name, f.kind])).toEqual([
-			[1, 'Кофе', 'number'],
-			[2, 'Волнение', 'scale'],
-			[3, 'Сон', 'number']
+		expect(pressureData(db).factors.map((f) => [f.id, f.name, f.kind, f.lagDays])).toEqual([
+			[1, 'Кофе', 'number', 0],
+			[2, 'Волнение', 'scale', 0],
+			[3, 'Сон', 'number', 0],
+			[4, 'Тренировка', 'yesno', 0],
+			[5, 'Солёная еда', 'yesno', 1]
 		]);
 		setDay(db, '2026-12-07', { values: { 1: 2 } });
 		setDay(db, '2026-12-07', { note: ' тренировка ', values: { 2: 1, 3: 6.5 } });
@@ -61,6 +63,22 @@ describe('pressure records', () => {
 		expect(pressureData(db).values).toHaveLength(1);
 		archiveFactor(db, id, false);
 		expect(pressureData(db).factors[0].archivedAt).toBeNull();
+	});
+	it('a workout and salty food are added once: not beside a factor the owner already made', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'bp-'));
+		const before = join(dir, 'before');
+		cpSync(resolve('drizzle'), before, { recursive: true });
+		const jp = join(before, 'meta', '_journal.json');
+		const j = JSON.parse(readFileSync(jp, 'utf8'));
+		j.entries = j.entries.filter((e: { tag: string }) => e.tag < '0019');
+		writeFileSync(jp, JSON.stringify(j));
+		const file = join(dir, 'db.sqlite');
+		const first = openDb(file, before);
+		saveFactor(first.db, { name: 'Соль', kind: 'scale', levels: ['мало', 'обычно', 'много'], threshold: 2 });
+		first.sqlite.close();
+		const { db, sqlite } = openDb(file, resolve('drizzle'));
+		expect(pressureData(db).factors.map((f) => f.name)).toEqual(['Кофе', 'Волнение', 'Сон', 'Соль', 'Тренировка']);
+		sqlite.close();
 	});
 	it('the migration carries coffee, stress and sleep of the days already written into the factors', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'bp-'));
