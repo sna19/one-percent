@@ -20,6 +20,7 @@ import {
 	type Nutrients,
 	type Portion,
 	type Profile,
+	type QuickFood,
 	type Recent,
 	type TrendPoint
 } from '../../food.js';
@@ -235,6 +236,35 @@ export function recentFoods(db: Db, today: DateStr, limit = 30): Recent[] {
 	return [...m.values()].sort((a, b) => b.times - a.times).slice(0, limit);
 }
 
+/**
+ * One tap, no search (owner 9.12.2026: «быструю возможность добавления овощей… Иначе все время искать — жестко»):
+ * the salad, the cooked vegetables, a fruit — they move potassium and fibre — and the dressing apart, since a spoon of
+ * oil is 120 kcal and the salt of a salad is salt. [everyday name, chip word, portion, icon]
+ */
+const QUICK: [string, string, string, QuickFood['icon']][] = [
+	['Салат израильский', 'Салат', 'тарелка', 'salad'],
+	['Овощи тушёные', 'Овощи', 'порция', 'carrot'],
+	['Фрукт', 'Фрукт', 'шт', 'apple'],
+	['Масло оливковое', 'Масло', 'ст. ложка', 'droplet'],
+	['Соль', 'Соль', 'щепотка', 'sparkle']
+];
+export function quickFoods(): QuickFood[] {
+	const by = new Map(everyday().map((f) => [f.name, f]));
+	return QUICK.flatMap(([name, label, portion, icon]) => {
+		const f = by.get(name);
+		const p = f?.portions.find((x) => x.label === portion);
+		if (!f || !p) return [];
+		return [{ ref: f.ref, label, icon, name, amount: 1, portion, grams: p.grams, kcal: Math.round(((f.per100.kcal ?? 0) * p.grams) / 100) }];
+	});
+}
+
+/** the everyday foods that are vegetables or fruit */
+let produce: Set<string> | null = null;
+export function produceG(entries: Entry[]): number {
+	produce ??= new Set(everyday().filter((f) => f.group === 'Овощи' || f.group === 'Фрукты и ягоды').map((f) => f.ref));
+	return Math.round(entries.reduce((n, e) => n + (produce!.has(e.ref) ? (e.grams ?? 0) : 0), 0));
+}
+
 // ── custom foods ─────────────────────────────────────────────────────────────────────────────────
 
 /** a food from a label: per 100 g; salt may come as salt (g) — it is kept as sodium */
@@ -338,8 +368,10 @@ export function dayData(db: Db, date: DateStr, today: DateStr): DayData {
 		date,
 		entries,
 		totals: sum(entries),
+		produceG: produceG(entries),
 		body,
 		recent: recentFoods(db, today),
+		quick: quickFoods(),
 		custom: customList(db)
 	};
 }

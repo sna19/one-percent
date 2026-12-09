@@ -17,8 +17,9 @@
 	import AmountForm from './AmountForm.svelte';
 	import CustomFoodForm from './CustomFoodForm.svelte';
 	import QuickForm from './QuickForm.svelte';
+	import QuickAdd from './QuickAdd.svelte';
 	import MealPicker from './MealPicker.svelte';
-	import { amountText, fmt, iso, MEALS, type Meal, type Recent } from '#lib/food.js';
+	import { amountText, fmt, iso, MEALS, type Meal, type QuickFood, type Recent } from '#lib/food.js';
 
 	/**
 	 * «Добавить еду»: what was eaten before comes first, with «+» that writes it again as last time — the most
@@ -30,11 +31,12 @@
 	interface Props {
 		meal: Meal;
 		recent: Recent[];
+		quick: QuickFood[];
 		custom: FoodView[];
 		post: (body: Record<string, unknown>) => Promise<{ error: string | null; id?: number }>;
 		onclose: () => void;
 	}
-	let { meal: m0, recent, custom, post, onclose }: Props = $props();
+	let { meal: m0, recent, quick, custom, post, onclose }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	let meal = $state<Meal>(m0);
@@ -219,6 +221,7 @@
 				</div>
 			{/if}
 		{:else}
+			<QuickAdd {quick} {meal} {post} />
 			<div class="seg" role="tablist" aria-label="Список">
 				<button role="tab" aria-selected={list === 'recent'} class:on={list === 'recent'} onclick={() => (list = 'recent')}>Недавние</button>
 				<button role="tab" aria-selected={list === 'mine'} class:on={list === 'mine'} onclick={() => (list = 'mine')}>Мои</button>

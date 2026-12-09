@@ -298,21 +298,40 @@ export interface Body {
 	tdeeData: { tdee: number; days: number } | null;
 }
 
+/** a food written with one tap, without a search: the vegetables, a fruit, the dressing */
+export interface QuickFood {
+	ref: string;
+	/** the chip's word: «Салат» */
+	label: string;
+	icon: 'salad' | 'carrot' | 'apple' | 'droplet' | 'sparkle';
+	name: string;
+	amount: number;
+	portion: string;
+	grams: number;
+	kcal: number;
+}
+
+/** vegetables and fruit a day, grams: WHO — at least 400 */
+export const PRODUCE_G = 400;
+
 export interface DayData {
 	date: DateStr;
 	entries: Entry[];
 	totals: Nutrients;
+	/** grams of vegetables and fruit of the day (the everyday foods of those groups) */
+	produceG: number;
 	body: Body;
 	recent: Recent[];
+	quick: QuickFood[];
 	custom: FoodView[];
 }
 
-/** «2 шт · 100 г», «ломтик · 32 г», «1,5 × стакан · 252 г», «150 г» — an entry's amount as a line under its name */
 /**
  * A Hebrew word inside a Russian line, isolated (FSI…PDI) so the numbers around it keep their places:
  * without it «גביע · 120 ккал» shows as «120 · גביע ккал».
  */
 export const iso = (s: string) => (/[\u0590-\u05FF]/.test(s) ? `\u2068${s}\u2069` : s);
+/** «2 шт · 100 г», «ломтик · 32 г», «1,5 × стакан · 252 г», «150 г» — an entry's amount as a line under its name */
 export function amountText(amount: number, portion: string, grams: number | null, unit: 'g' | 'ml' = 'g'): string {
 	const u = unit === 'ml' ? 'мл' : 'г';
 	if (!portion) return `${fmt(amount, 1)} ${u}`;

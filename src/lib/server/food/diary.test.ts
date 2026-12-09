@@ -41,6 +41,26 @@ describe('food diary', () => {
 		expect(shop?.ref).toMatch(/^off:\d+/);
 		expect(searchFoods(db, shop!.ref.slice(4))[0].ref).toBe(shop!.ref);
 	});
+	it('one tap: the salad, vegetables, a fruit, the dressing; vegetables and fruit of the day in grams', () => {
+		const { db } = openDb(':memory:');
+		const d0 = dayData(db, '2026-12-09', '2026-12-09');
+		expect(d0.quick.map((q) => q.label)).toEqual(['Салат', 'Овощи', 'Фрукт', 'Масло', 'Соль']);
+		const salad = d0.quick[0];
+		// 300 g of cucumber, tomato, pepper and onion: few calories, some potassium and fibre
+		expect(salad).toMatchObject({ ref: expect.stringMatching(/^mix:/), portion: 'тарелка', grams: 300 });
+		expect(salad.kcal).toBeGreaterThan(40);
+		expect(salad.kcal).toBeLessThan(80);
+		addEntry(db, { date: '2026-12-09', meal: 'lunch', ref: salad.ref, amount: 1, portion: salad.portion });
+		const oil = d0.quick.find((q) => q.label === 'Масло')!;
+		expect(oil.kcal).toBeGreaterThan(100);
+		addEntry(db, { date: '2026-12-09', meal: 'lunch', ref: oil.ref, amount: 1, portion: oil.portion });
+		addEntry(db, { date: '2026-12-09', meal: 'lunch', ref: searchFoods(db, 'яблоко')[0].ref, amount: 1, portion: 'шт' });
+		const d = dayData(db, '2026-12-09', '2026-12-09');
+		expect(d.produceG).toBe(300 + 182);
+		expect(d.totals.k).toBeGreaterThan(500);
+		expect(d.totals.fib).toBeGreaterThan(4);
+		expect(searchFoods(db, 'סלט ישראלי')[0].name).toBe('Салат израильский');
+	});
 	it('writes a food by its portion, keeps the nutrients of that amount, edits and removes', () => {
 		const { db } = openDb(':memory:');
 		const egg = searchFoods(db, 'яйцо варёное')[0];

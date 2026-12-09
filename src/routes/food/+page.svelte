@@ -11,10 +11,11 @@
 	import TopBar from '#lib/TopBar.svelte';
 	import FoodPicker from '#lib/food/FoodPicker.svelte';
 	import EntrySheet from '#lib/food/EntrySheet.svelte';
+	import QuickAdd from '#lib/food/QuickAdd.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
-	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, saltG, saltText, type DayData, type Entry, type Meal } from '#lib/food.js';
+	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, type DayData, type Entry, type Meal } from '#lib/food.js';
 
 	/**
 	 * «Питание» (owner 9.12.2026: «только когда записываются калории — есть контроль»). The day: what is left of the
@@ -173,6 +174,7 @@
 				{@render bar('Калий', tot.k, t.k, 'мг')}
 				{@render bar('Клетчатка', tot.fib, t.fib, 'г')}
 			</div>
+			<div class="produce">{@render bar('Овощи и фрукты', data.produceG, PRODUCE_G, 'г')}</div>
 			<details class="all">
 				<summary>Все нутриенты и % дневной нормы</summary>
 				<table>
@@ -194,6 +196,9 @@
 
 		<button class="addfood" onclick={() => (picker = mealOf(new Date().getHours()))}><Plus size={20} />Добавить еду</button>
 		{#if copied}<p class="note" role="status">{copied}</p>{/if}
+		<section class="card quick">
+			<QuickAdd quick={data.quick} frequent={data.recent} meal={mealOf(new Date().getHours())} showMeal {post} />
+		</section>
 
 		{#each MEALS as m (m.key)}
 			{@const list = byMeal.get(m.key) ?? []}
@@ -241,7 +246,7 @@
 </main>
 
 {#if picker && data}
-	<FoodPicker meal={picker} recent={data.recent} custom={data.custom} {post} onclose={() => (picker = null)} />
+	<FoodPicker meal={picker} recent={data.recent} quick={data.quick} custom={data.custom} {post} onclose={() => (picker = null)} />
 {/if}
 {#if editing}
 	<EntrySheet entry={editing} {post} onclose={() => (editing = null)} />
@@ -267,6 +272,7 @@
 		cursor: pointer;
 	}
 	.card {
+		--bleed: 14px;
 		margin: 0 0 12px;
 		padding: 12px 14px;
 		border-radius: 14px;
@@ -445,6 +451,9 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		gap: 12px;
+	}
+	.produce {
+		margin-top: 10px;
 	}
 	.all summary {
 		min-height: 40px;

@@ -111,6 +111,8 @@
 Орехи и семена|Кунжут|семена кунжута|seeds, sesame seeds, whole, dried|ст. ложка=9
 Орехи и семена|Семена чиа|чиа|seeds, chia seeds, dried|ст. ложка=12
 Орехи и семена|Льняное семя|лён|seeds, flaxseed|ст. ложка=10
+Овощи|Салат израильский|салат овощной,салат из огурцов и помидоров,салат стандартный,овощи|cucumber, with peel, raw*45 + tomatoes, red, ripe, raw, year round average*35 + peppers, sweet, red, raw*15 + onions, raw*5|тарелка=300;миска=150
+Овощи|Овощи тушёные|овощи к обеду,овощи на гарнир,рагу овощное,овощи запечённые|squash, summer, zucchini, includes skin, cooked, boiled, drained, without salt*30 + carrots, cooked, boiled, drained, without salt*25 + peppers, sweet, red, cooked, boiled, drained, without salt*20 + eggplant, cooked, boiled, drained, without salt*25|порция=200
 Овощи|Огурец|огурцы|cucumber, with peel, raw|шт=200;маленький=100
 Овощи|Помидор|томат,помидоры|tomatoes, red, ripe, raw, year round average|шт=123;черри=17
 Овощи|Перец сладкий|перец болгарский|peppers, sweet, red, raw|шт=119
@@ -138,6 +140,7 @@
 Овощи|Петрушка|зелень|parsley, fresh|ст. ложка=4
 Овощи|Сельдерей|сельдерей|celery, raw|стебель=40
 Овощи|Редис|редиска|radishes, raw|шт=5
+Фрукты и ягоды|Фрукт|фрукты,фрукт средний|apples, raw, with skin*40 + oranges, raw, all commercial varieties*30 + bananas, raw*30|шт=150
 Фрукты и ягоды|Яблоко|яблоки|apples, raw, with skin|шт=182
 Фрукты и ягоды|Банан|бананы|bananas, raw|шт=118
 Фрукты и ягоды|Апельсин|апельсины|oranges, raw, all commercial varieties|шт=131

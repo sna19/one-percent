@@ -16,7 +16,8 @@ type IlFood = [string, string, string | null, (number | null)[], [string, number
  */
 export type CatalogSource = 'everyday' | 'moh' | 'off' | 'usda';
 export interface CatalogFood {
-	/** 'usda:<fdc id>' (a second everyday name on the same food: 'usda:<fdc id>#2'), 'moh:<code>', 'off:<barcode>' */
+	/** 'usda:<fdc id>' (a second everyday name on the same food: 'usda:<fdc id>#2'), 'mix:<fdc id>-<fdc id>…' (a dish of
+	 * several), 'moh:<code>', 'off:<barcode>' */
 	ref: string;
 	name: string;
 	/** the English name of USDA */
@@ -55,7 +56,7 @@ let cache: { all: CatalogFood[]; byRef: Map<string, CatalogFood> } | null = null
 function load() {
 	if (cache) return cache;
 	const usda = JSON.parse(files['./usda.json']) as { keys: string[]; foods: UsdaFood[] };
-	const ru = JSON.parse(files['./ru.json']) as { g: string; name: string; al: string[]; he: string[]; fdc: number; por: [string, number][] }[];
+	const ru = JSON.parse(files['./ru.json']) as { g: string; name: string; al: string[]; he: string[]; fdc: number; por: [string, number][]; mix?: [number, number][] }[];
 	const order = NUTRIENT_KEYS.map((k) => usda.keys.indexOf(k));
 	const raw = new Map<number, UsdaFood>();
 	for (const f of usda.foods) raw.set(f[0], f);
@@ -71,6 +72,30 @@ function load() {
 	for (const r of ru) {
 		const f = raw.get(r.fdc);
 		if (!f) continue;
+		if (r.mix) {
+			// a dish of several foods (an Israeli salad: cucumber, tomato, pepper, onion): grams of each in 100 g
+			const parts = r.mix.map(([id, g]) => [raw.get(id), g] as const);
+			if (parts.some(([x]) => !x)) continue;
+			const per100 = empty();
+			for (const k of NUTRIENT_KEYS) {
+				const vals = parts.map(([x, g]) => [per100Of(x![3])[k], g] as const);
+				per100[k] = vals.some(([v]) => v === null) ? null : Math.round(vals.reduce((n, [v, g]) => n + (v! * g) / 100, 0) * 1000) / 1000;
+			}
+			all.push({
+				ref: `mix:${r.mix.map(([id]) => id).join('-')}`,
+				name: r.name,
+				en: parts.map(([x]) => x![1]).join(' + '),
+				he: r.he[0] ?? null,
+				group: r.g,
+				per100,
+				portions: r.por.map(([label, grams]) => ({ label, grams })),
+				everyday: true,
+				source: 'everyday',
+				sub: r.he[0] ?? null,
+				words: norm([r.name, ...r.al, ...r.he].join(' '))
+			});
+			continue;
+		}
 		// two everyday names on one USDA food (milk and a latte's milk) are two foods: «usda:<id>», «usda:<id>#2»
 		const n = all.filter((x) => x.ref === `usda:${r.fdc}` || x.ref.startsWith(`usda:${r.fdc}#`)).length;
 		used.add(r.fdc);
