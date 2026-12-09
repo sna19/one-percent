@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import { openDb } from '../db.js';
+import { addEntry, copyMeal, dayData, deleteEntry, quickAdd, recentFoods, saveCustom, saveProfile, searchFoods, setWeight, updateEntry } from './diary.js';
+import { searchCatalog } from './catalog.js';
+
+describe('food diary', () => {
+	it('finds everyday foods in Russian first, and USDA by English words', () => {
+		expect(searchCatalog('яйцо')[0].name).toMatch(/^Яйцо/);
+		expect(searchCatalog('хумус').map((f) => f.name)).toContain('Хумус');
+		expect(searchCatalog('коттедж')[0].name).toMatch(/Творог/);
+		expect(searchCatalog('chicken breast roasted').length).toBeGreaterThan(0);
+		expect(searchCatalog('')).toEqual([]);
+	});
+	it('writes a food by its portion, keeps the nutrients of that amount, edits and removes', () => {
+		const { db } = openDb(':memory:');
+		const egg = searchFoods(db, 'яйцо варёное')[0];
+		const id = addEntry(db, { date: '2026-12-09', meal: 'breakfast', ref: egg.ref, amount: 2, portion: 'шт' });
+		let d = dayData(db, '2026-12-09', '2026-12-09');
+		expect(d.entries[0]).toMatchObject({ name: 'Яйцо варёное', grams: 100, kcal: 155 });
+		expect(d.totals.na).toBeGreaterThan(100);
+		updateEntry(db, id, { amount: 3 });
+		d = dayData(db, '2026-12-09', '2026-12-09');
+		expect(d.entries[0]).toMatchObject({ amount: 3, grams: 150, kcal: 233 });
+		updateEntry(db, id, { amount: 80, portion: '' });
+		expect(dayData(db, '2026-12-09', '2026-12-09').entries[0]).toMatchObject({ grams: 80, kcal: 124 });
+		expect(() => addEntry(db, { date: '2026-12-09', meal: 'brunch', ref: egg.ref, amount: 1 })).toThrow(/Приём/);
+		expect(() => addEntry(db, { date: '2026-12-09', meal: 'lunch', ref: egg.ref, amount: 1, portion: 'вагон' })).toThrow(/порции/);
+		deleteEntry(db, id);
+		expect(dayData(db, '2026-12-09', '2026-12-09').entries).toEqual([]);
+	});
+	it('quick calories, a food of his own with salt from the label, «как вчера», the foods eaten before', () => {
+		const { db } = openDb(':memory:');
+		quickAdd(db, { date: '2026-12-08', meal: 'dinner', kcal: 650, name: 'Ресторан' });
+		const cid = saveCustom(db, { name: 'Хлеб «Тестовый»', kcal: 240, p: 9, f: 2, c: 45, salt: 1.2, portions: [{ label: 'ломтик', grams: 30 }] });
+		addEntry(db, { date: '2026-12-08', meal: 'dinner', ref: `custom:${cid}`, amount: 2, portion: 'ломтик' });
+		let d = dayData(db, '2026-12-08', '2026-12-09');
+		expect(d.totals.kcal).toBe(650 + 144);
+		expect(d.entries[1].na).toBeCloseTo((1200 / 2.54) * 0.6, 0);
+		expect(searchFoods(db, 'тестовый')[0].source).toBe('custom');
+		expect(copyMeal(db, '2026-12-08', '2026-12-09', 'dinner')).toBe(2);
+		d = dayData(db, '2026-12-09', '2026-12-09');
+		expect(d.entries.map((e) => e.name)).toEqual(['Ресторан', 'Хлеб «Тестовый»']);
+		expect(recentFoods(db, '2026-12-09')[0]).toMatchObject({ name: 'Хлеб «Тестовый»', times: 2, amount: 2, portion: 'ломтик' });
+	});
+	it('targets come from the profile and the weight trend', () => {
+		const { db } = openDb(':memory:');
+		expect(dayData(db, '2026-12-09', '2026-12-09').body.targets.kcal).toBeNull();
+		saveProfile(db, { sex: 'm', birthYear: 1980, heightCm: 180, activity: 1.375, goalKg: 85, paceKg: 0.5 });
+		setWeight(db, '2026-12-09', 110);
+		const b = dayData(db, '2026-12-09', '2026-12-09').body;
+		expect(b.targets.kcal).toBe(2200);
+		expect(b.dayKg).toBe(110);
+		expect(() => setWeight(db, '2026-12-09', 5)).toThrow(/Вес/);
+		expect(() => saveProfile(db, { heightCm: 20 })).toThrow();
+	});
+});

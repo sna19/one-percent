@@ -8,13 +8,14 @@ const TABS: Record<string, string> = {
 	goals: 'Цели',
 	links: 'Ссылки',
 	pressure: 'Давление',
+	food: 'Питание',
 	settings: 'Настройки'
 };
-type From = 'today' | 'deeds' | 'week' | 'all' | 'inbox' | 'goals' | 'links' | 'pressure' | 'settings';
+type From = 'today' | 'deeds' | 'week' | 'all' | 'inbox' | 'goals' | 'links' | 'pressure' | 'food' | 'settings';
 
 export function backFrom(search: { get(name: string): string | null }, fallback: From = 'today') {
 	const from = search.get('from') ?? fallback;
 	const tab = from in TABS ? from : fallback;
-	const own = tab === 'goals' || tab === 'links' || tab === 'pressure' || tab === 'settings';
+	const own = tab === 'goals' || tab === 'links' || tab === 'pressure' || tab === 'food' || tab === 'settings';
 	return { label: TABS[tab], href: tab === 'today' ? '/' : own ? `/${tab}` : `/?tab=${tab}` };
 }

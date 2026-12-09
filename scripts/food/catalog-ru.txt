@@ -1,0 +1,220 @@
+# group | ru name | aliases | required tokens (all) | portions label=g;...
+Яйца и молочное|Яйцо куриное|яйца|egg, whole, raw, fresh|шт=50;крупное=56
+Яйца и молочное|Яйцо варёное|яйцо вкрутую|egg, whole, cooked, hard-boiled|шт=50
+Яйца и молочное|Яйцо жареное|яичница,глазунья|egg, whole, cooked, fried|шт=46
+Яйца и молочное|Омлет|болтунья,скрэмбл|egg, whole, cooked, scrambled|порция из 2 яиц=120
+Яйца и молочное|Яичный белок|белок яйца|egg, white, raw, fresh|шт=33
+Яйца и молочное|Молоко 3%|молоко|milk, whole, 3.25% milkfat, with added vitamin d|стакан=244
+Яйца и молочное|Молоко 1%|молоко нежирное|milk, lowfat, fluid, 1% milkfat, with added vitamin a and vitamin d|стакан=244
+Яйца и молочное|Молоко обезжиренное|молоко 0%|milk, nonfat, fluid, with added vitamin a and vitamin d|стакан=245
+Яйца и молочное|Йогурт натуральный|йогурт|yogurt, plain, whole milk|стакан=245;баночка=150
+Яйца и молочное|Йогурт натуральный нежирный|йогурт 1.5%|yogurt, plain, low fat|баночка=150
+Яйца и молочное|Греческий йогурт 0%|йогурт греческий|yogurt, greek, plain, nonfat|баночка=170
+Яйца и молочное|Греческий йогурт|йогурт греческий жирный|yogurt, greek, plain, whole milk|баночка=170
+Яйца и молочное|Творог 5% (коттедж)|коттедж,кот тедж,творог|cheese, cottage, creamed, large or small curd|баночка=250;ст. ложка=15
+Яйца и молочное|Творог 1% (коттедж)|коттедж 1%|cheese, cottage, lowfat, 1% milkfat|баночка=250
+Яйца и молочное|Сыр твёрдый (чеддер)|сыр,чеддер|cheese, cheddar|ломтик=20
+Яйца и молочное|Сыр жёлтый (гауда)|гауда,эмек,сыр желтый|cheese, gouda|ломтик=20
+Яйца и молочное|Моцарелла|сыр моцарелла|cheese, mozzarella, whole milk|шарик=125
+Яйца и молочное|Моцарелла лайт|моцарелла частично обезжиренная|cheese, mozzarella, part skim milk|ломтик=20
+Яйца и молочное|Фета|брынза,сыр фета,болгарский сыр|cheese, feta|кубик=17
+Яйца и молочное|Пармезан|сыр пармезан|cheese, parmesan, grated|ст. ложка=5
+Яйца и молочное|Сливочный сыр|филадельфия,крем-чиз|cheese, cream|ст. ложка=15
+Яйца и молочное|Рикотта|сыр рикотта|cheese, ricotta, whole milk|ст. ложка=15
+Яйца и молочное|Сметана|сметана 20%|cream, sour, cultured|ст. ложка=12
+Яйца и молочное|Сливки 10%|сливки для кофе|cream, fluid, half and half|ст. ложка=15
+Яйца и молочное|Сливки 33%|сливки жирные|cream, fluid, heavy whipping|ст. ложка=15
+Яйца и молочное|Масло сливочное|масло|butter, salted|ч. ложка=5;ст. ложка=14
+Яйца и молочное|Кефир|кефир|kefir, lowfat, plain|стакан=243
+Мясо и птица|Куриная грудка (готовая)|курица грудка,филе куриное|chicken, broilers or fryers, breast, meat only, cooked, roasted|порция=120
+Мясо и птица|Куриная грудка сырая|филе куриное сырое|chicken, broilers or fryers, breast, meat only, raw|шт=170
+Мясо и птица|Куриное бедро (готовое)|бедро куриное,пулки|chicken, broilers or fryers, thigh, meat only, cooked, roasted|шт=70
+Мясо и птица|Куриная ножка с кожей|голень,ножка куриная|chicken, broilers or fryers, drumstick, meat and skin, cooked, roasted|шт=75
+Мясо и птица|Крылышки куриные|крылья|chicken, broilers or fryers, wing, meat and skin, cooked, roasted|шт=34
+Мясо и птица|Курица жареная (с кожей)|курица гриль|chicken, broilers or fryers, meat and skin, cooked, roasted|порция=150
+Мясо и птица|Шницель куриный|шницель|chicken, broilers or fryers, breast, meat and skin, cooked, fried, batter|шт=140
+Мясо и птица|Индейка грудка|индейка|turkey, breast, meat only, cooked, roasted|порция=120
+Мясо и птица|Говяжий фарш 15% (жареный)|фарш говяжий,фарш|beef, ground, 85% lean meat / 15% fat, patty, cooked, broiled|котлета=90
+Мясо и птица|Говяжий фарш 10% (жареный)|фарш постный|beef, ground, 90% lean meat / 10% fat, patty, cooked, broiled|котлета=90
+Мясо и птица|Стейк (говядина)|стейк,антрекот|beef, rib eye steak, boneless, lip off, separable lean only, trimmed to 0" fat, choice, cooked, grilled|стейк=200
+Мясо и птица|Говядина тушёная|говядина|beef, chuck, arm pot roast, separable lean only, trimmed to 1/8" fat, all grades, cooked, braised|порция=150
+Мясо и птица|Свинина (корейка)|свинина|pork, fresh, loin, center loin (chops), bone-in, separable lean and fat, cooked, broiled|отбивная=150
+Мясо и птица|Бекон|бекон|pork, cured, bacon, cooked, pan-fried|ломтик=8
+Мясо и птица|Баранина|ягнятина|lamb, leg, shank half, separable lean and fat, trimmed to 1/4" fat, choice, cooked, roasted|порция=150
+Мясо и птица|Колбаса варёная|колбаса,докторская,болонья|bologna, beef and pork|ломтик=23
+Мясо и птица|Сосиски|сосиска,хот-дог|frankfurter, beef, unheated|шт=45
+Мясо и птица|Салями|салями,сервелат|salami, cooked, beef and pork|ломтик=10
+Мясо и птица|Индейка копчёная (нарезка)|пастрома индейки,нарезка индейки|turkey breast, sliced, prepackaged|ломтик=15
+Мясо и птица|Ветчина|ветчина|ham, sliced, regular|ломтик=28
+Мясо и птица|Печень куриная|печень|chicken, liver, all classes, cooked, simmered|порция=100
+Рыба и морепродукты|Лосось (готовый)|лосось,сёмга,семга|fish, salmon, atlantic, farmed, cooked, dry heat|филе=150
+Рыба и морепродукты|Тунец консервированный в воде|тунец|fish, tuna, light, canned in water, drained solids|банка=120
+Рыба и морепродукты|Тунец консервированный в масле|тунец в масле|fish, tuna, light, canned in oil, drained solids|банка=120
+Рыба и морепродукты|Треска|треска,белая рыба|fish, cod, atlantic, cooked, dry heat|филе=150
+Рыба и морепродукты|Тилапия|тилапия,амнон|fish, tilapia, cooked, dry heat|филе=120
+Рыба и морепродукты|Сардины в масле|сардины|fish, sardine, atlantic, canned in oil, drained solids with bone|шт=12
+Рыба и морепродукты|Сельдь маринованная|селёдка,сельдь,херинг|fish, herring, atlantic, pickled|кусок=15
+Рыба и морепродукты|Скумбрия|скумбрия,макрель|fish, mackerel, atlantic, cooked, dry heat|филе=100
+Рыба и морепродукты|Креветки|креветки|crustaceans, shrimp, cooked|порция=85
+Рыба и морепродукты|Форель|форель|fish, trout, rainbow, farmed, cooked, dry heat|филе=140
+Крупы, хлеб, макароны|Рис белый варёный|рис|rice, white, long-grain, regular, enriched, cooked|стакан=158;ст. ложка=12
+Крупы, хлеб, макароны|Рис бурый варёный|рис коричневый|rice, brown, long-grain, cooked|стакан=195
+Крупы, хлеб, макароны|Гречка варёная|гречка,гречневая каша|buckwheat groats, roasted, cooked|стакан=168
+Крупы, хлеб, макароны|Овсянка на воде|овсяная каша,геркулес|cereals, oats, regular and quick, unenriched, cooked with water (includes boiling and microwaving), without salt|тарелка=234;стакан=234
+Крупы, хлеб, макароны|Хлопья овсяные (сухие)|овсяные хлопья|oats|ст. ложка=8;стакан=81
+Крупы, хлеб, макароны|Макароны варёные|паста,спагетти,макароны|pasta, cooked, enriched, without added salt|стакан=140
+Крупы, хлеб, макароны|Макароны цельнозерновые варёные|паста цельнозерновая|pasta, whole-wheat, cooked|стакан=140
+Крупы, хлеб, макароны|Кускус варёный|кускус|couscous, cooked|стакан=157
+Крупы, хлеб, макароны|Булгур варёный|булгур|bulgur, cooked|стакан=182
+Крупы, хлеб, макароны|Киноа варёная|киноа|quinoa, cooked|стакан=185
+Крупы, хлеб, макароны|Хлеб белый|хлеб,батон|bread, white, commercially prepared (includes soft bread crumbs)|ломтик=25
+Крупы, хлеб, макароны|Хлеб цельнозерновой|хлеб чёрный,хлеб из цельной муки|bread, whole-wheat, commercially prepared|ломтик=32
+Крупы, хлеб, макароны|Хлеб ржаной|ржаной|bread, rye|ломтик=32
+Крупы, хлеб, макароны|Пита|питта,лаваш|bread, pita, white, enriched|шт=60;половина=30
+Крупы, хлеб, макароны|Пита цельнозерновая|пита из цельной муки|bread, pita, whole-wheat|шт=64
+Крупы, хлеб, макароны|Багет|багет,французский хлеб|bread, french or vienna (includes sourdough)|ломтик=25
+Крупы, хлеб, макароны|Булочка для бургера|булочка|rolls, hamburger or hotdog, plain|шт=44
+Крупы, хлеб, макароны|Халла|хала,плетёнка|bread, egg|ломтик=40
+Крупы, хлеб, макароны|Бублик (бейгл)|бейгл,бублик|bagels, plain, enriched, with calcium propionate (includes onion, poppy, sesame)|шт=105
+Крупы, хлеб, макароны|Тортилья пшеничная|тортилья,лаффа|tortillas, ready-to-bake or -fry, flour, refrigerated|шт=49
+Крупы, хлеб, макароны|Мука пшеничная|мука|wheat flour, white, all-purpose, enriched, bleached|ст. ложка=8;стакан=125
+Крупы, хлеб, макароны|Кукурузные хлопья|хлопья,корнфлекс|cereals ready-to-eat, ralston corn flakes|стакан=28
+Крупы, хлеб, макароны|Мюсли|гранола|cereals ready-to-eat, granola, homemade|стакан=122;горсть=30
+Крупы, хлеб, макароны|Хлебцы рисовые|рисовые хлебцы|snacks, rice cakes, brown rice, plain|шт=9
+Крупы, хлеб, макароны|Крекеры|крекер|crackers, saltines (includes oyster, soda, soup)|шт=3
+Крупы, хлеб, макароны|Картофель варёный|картошка варёная|potatoes, boiled, cooked without skin, flesh, without salt|шт средняя=135
+Крупы, хлеб, макароны|Картофель печёный|картошка печёная|potatoes, baked, flesh and skin, without salt|шт средняя=173
+Крупы, хлеб, макароны|Картофельное пюре|пюре|potatoes, mashed, home-prepared, whole milk and butter added|стакан=210
+Крупы, хлеб, макароны|Картофель фри|фри,чипсы картофельные фри|mcdonald's, french fries|порция=117
+Крупы, хлеб, макароны|Батат печёный|сладкий картофель,батат|sweet potato, cooked, baked in skin, flesh, without salt|шт=114
+Бобовые|Хумус|хумус|hummus, commercial|ст. ложка=15;порция=60
+Бобовые|Хумус домашний|хумус домашний|hummus, home prepared|ст. ложка=15
+Бобовые|Нут варёный|нут,хумус зерно|chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt|стакан=164
+Бобовые|Фалафель|фалафель|falafel, home-prepared|шарик=17
+Бобовые|Чечевица варёная|чечевица|lentils, mature seeds, cooked, boiled, without salt|стакан=198
+Бобовые|Фасоль красная варёная|фасоль|beans, kidney, red, mature seeds, cooked, boiled, without salt|стакан=177
+Бобовые|Фасоль белая варёная|фасоль белая|beans, white, mature seeds, cooked, boiled, without salt|стакан=179
+Бобовые|Фасоль стручковая|стручковая фасоль|beans, snap, green, cooked, boiled, drained, without salt|стакан=125
+Бобовые|Горошек зелёный|горошек|peas, green, frozen, cooked, boiled, drained, without salt|стакан=160
+Бобовые|Тофу|тофу|tofu, raw, firm, prepared with calcium sulfate|порция=100
+Бобовые|Эдамаме|соевые бобы|edamame, frozen, prepared|стакан=155
+Бобовые|Тхина (кунжутная паста)|тахини,тхина|seeds, sesame butter, tahini, from roasted and toasted kernels (most common type)|ст. ложка=15
+Бобовые|Арахисовая паста|арахисовое масло|peanut butter, smooth style, with salt|ст. ложка=16
+Орехи и семена|Миндаль|миндаль|nuts, almonds|горсть=28;шт=1.2
+Орехи и семена|Грецкий орех|орех грецкий|nuts, walnuts, english|горсть=28
+Орехи и семена|Кешью|кешью|nuts, cashew nuts, raw|горсть=28
+Орехи и семена|Фисташки|фисташки|nuts, pistachio nuts, dry roasted, with salt added|горсть=28
+Орехи и семена|Арахис|арахис|peanuts, all types, dry-roasted, with salt|горсть=28
+Орехи и семена|Фундук|лесной орех|nuts, hazelnuts or filberts|горсть=28
+Орехи и семена|Семечки подсолнечника|семечки,гарин|seeds, sunflower seed kernels, dry roasted, with salt added|горсть=28
+Орехи и семена|Семена тыквы|тыквенные семечки|seeds, pumpkin and squash seed kernels, dried|горсть=28
+Орехи и семена|Кунжут|семена кунжута|seeds, sesame seeds, whole, dried|ст. ложка=9
+Орехи и семена|Семена чиа|чиа|seeds, chia seeds, dried|ст. ложка=12
+Орехи и семена|Льняное семя|лён|seeds, flaxseed|ст. ложка=10
+Овощи|Огурец|огурцы|cucumber, with peel, raw|шт=200;маленький=100
+Овощи|Помидор|томат,помидоры|tomatoes, red, ripe, raw, year round average|шт=123;черри=17
+Овощи|Перец сладкий|перец болгарский|peppers, sweet, red, raw|шт=119
+Овощи|Морковь|морковка|carrots, raw|шт=61
+Овощи|Лук репчатый|лук|onions, raw|шт=110
+Овощи|Лук зелёный|зелёный лук|onions, spring or scallions (includes tops and bulb), raw|ст. ложка=6
+Овощи|Чеснок|чеснок|garlic, raw|зубчик=3
+Овощи|Капуста белокочанная|капуста|cabbage, raw|стакан нашинк.=89
+Овощи|Капуста красная|краснокочанная|cabbage, red, raw|стакан=89
+Овощи|Брокколи|брокколи|broccoli, raw|стакан=91
+Овощи|Цветная капуста|цветная|cauliflower, raw|стакан=107
+Овощи|Кабачок|цукини|squash, summer, zucchini, includes skin, raw|шт=196
+Овощи|Баклажан|баклажаны|eggplant, raw|шт=458
+Овощи|Баклажан печёный|баклажан варёный,баклажан на огне|eggplant, cooked, boiled, drained, without salt|стакан=99
+Овощи|Шпинат|шпинат|spinach, raw|стакан=30
+Овощи|Салат листовой|салат,латук|lettuce, green leaf, raw|стакан=36
+Овощи|Руккола|рукола|arugula, raw|стакан=20
+Овощи|Свёкла варёная|свекла|beets, cooked, boiled, drained|шт=50
+Овощи|Тыква|тыква|pumpkin, raw|стакан=116
+Овощи|Шампиньоны|грибы|mushrooms, white, raw|стакан=70
+Овощи|Кукуруза|кукуруза сладкая|corn, sweet, yellow, canned, whole kernel, drained solids|ст. ложка=10;початок=90
+Овощи|Авокадо|авокадо|avocados, raw, all commercial varieties|шт=200;половина=100
+Овощи|Оливки|маслины|olives, ripe, canned (small-extra large)|шт=4
+Овощи|Солёные огурцы|огурцы маринованные,малосольные|pickles, cucumber, dill or kosher dill|шт=65
+Овощи|Петрушка|зелень|parsley, fresh|ст. ложка=4
+Овощи|Сельдерей|сельдерей|celery, raw|стебель=40
+Овощи|Редис|редиска|radishes, raw|шт=5
+Фрукты и ягоды|Яблоко|яблоки|apples, raw, with skin|шт=182
+Фрукты и ягоды|Банан|бананы|bananas, raw|шт=118
+Фрукты и ягоды|Апельсин|апельсины|oranges, raw, all commercial varieties|шт=131
+Фрукты и ягоды|Мандарин|мандарины,клементин|tangerines, (mandarin oranges), raw|шт=88
+Фрукты и ягоды|Грейпфрут|грейпфрут|grapefruit, raw, pink and red, all areas|половина=123
+Фрукты и ягоды|Груша|груши|pears, raw|шт=178
+Фрукты и ягоды|Виноград|виноград|grapes, red or green (european type, such as thompson seedless), raw|стакан=151;ягода=5
+Фрукты и ягоды|Клубника|клубника|strawberries, raw|стакан=152;ягода=12
+Фрукты и ягоды|Черника|черника|blueberries, raw|стакан=148
+Фрукты и ягоды|Малина|малина|raspberries, raw|стакан=123
+Фрукты и ягоды|Арбуз|арбуз|watermelon, raw|ломоть=286;стакан=152
+Фрукты и ягоды|Дыня|дыня|melons, cantaloupe, raw|ломоть=69
+Фрукты и ягоды|Персик|персики,нектарин|peaches, yellow, raw|шт=150
+Фрукты и ягоды|Абрикос|абрикосы|apricots, raw|шт=35
+Фрукты и ягоды|Слива|сливы|plums, raw|шт=66
+Фрукты и ягоды|Вишня|черешня|cherries, sweet, raw|стакан=138
+Фрукты и ягоды|Киви|киви|kiwifruit, green, raw|шт=69
+Фрукты и ягоды|Манго|манго|mangos, raw|шт=336;стакан=165
+Фрукты и ягоды|Ананас|ананас|pineapple, raw, all varieties|стакан=165
+Фрукты и ягоды|Гранат|гранат|pomegranates, raw|шт=282
+Фрукты и ягоды|Хурма|хурма|persimmons, japanese, raw|шт=168
+Фрукты и ягоды|Финики|финик|dates, medjool|шт=24
+Фрукты и ягоды|Инжир сушёный|инжир|figs, dried, uncooked|шт=8
+Фрукты и ягоды|Изюм|изюм|raisins, seedless|ст. ложка=9
+Фрукты и ягоды|Курага|абрикосы сушёные|apricots, dried, sulfured, uncooked|шт=7
+Фрукты и ягоды|Лимон|лимон|lemons, raw, without peel|шт=58
+Масла и соусы|Масло оливковое|оливковое масло|oil, olive, salad or cooking|ч. ложка=4.5;ст. ложка=13.5
+Масла и соусы|Масло подсолнечное|растительное масло|oil, sunflower, linoleic (less than 60%)|ст. ложка=13.6
+Масла и соусы|Майонез|майонез|salad dressing, mayonnaise, regular|ст. ложка=14
+Масла и соусы|Майонез лайт|майонез лёгкий|salad dressing, mayonnaise, light|ст. ложка=15
+Масла и соусы|Кетчуп|кетчуп|catsup|ст. ложка=17
+Масла и соусы|Горчица|горчица|mustard, prepared, yellow|ч. ложка=5
+Масла и соусы|Соевый соус|соевый соус|soy sauce made from soy (tamari)|ст. ложка=18
+Масла и соусы|Соус томатный|томатный соус|sauce, pasta, spaghetti/marinara, ready-to-serve|стакан=250;ст. ложка=16
+Масла и соусы|Песто|соус песто|sauce, pesto, ready-to-serve, refrigerated|ст. ложка=16
+Масла и соусы|Соль|соль поваренная|salt, table|щепотка=0.4;ч. ложка=6
+Масла и соусы|Сахар|сахар|sugars, granulated|ч. ложка=4.2;кубик=4
+Масла и соусы|Мёд|мед|honey|ч. ложка=7;ст. ложка=21
+Масла и соусы|Варенье|джем,конфитюр|jams and preserves|ч. ложка=7;ст. ложка=20
+Масла и соусы|Шоколадная паста|нутелла|chocolate-flavored hazelnut spread|ст. ложка=19
+Масла и соусы|Сироп кленовый|кленовый сироп|syrups, maple|ст. ложка=20
+Напитки|Кофе чёрный|кофе,американо,фильтр-кофе|beverages, coffee, brewed, prepared with tap water|чашка=240;эспрессо=30
+Напитки|Чай без сахара|чай|beverages, tea, black, brewed, prepared with tap water|чашка=240
+Напитки|Сок апельсиновый|сок|orange juice, raw|стакан=248
+Напитки|Сок яблочный|яблочный сок|apple juice, canned or bottled, unsweetened, without added ascorbic acid|стакан=248
+Напитки|Кока-кола|кола,газировка сладкая|beverages, carbonated, cola, regular|банка 330 мл=330;стакан=246
+Напитки|Пиво|пиво|alcoholic beverage, beer, regular, all|бутылка 330 мл=330;пинта=473
+Напитки|Пиво лёгкое|пиво лайт|alcoholic beverage, beer, light|бутылка 330 мл=330
+Напитки|Вино красное|вино|alcoholic beverage, wine, table, red|бокал=150
+Напитки|Вино белое|белое вино|alcoholic beverage, wine, table, white|бокал=150
+Напитки|Водка|водка,крепкий алкоголь,виски,арак|alcoholic beverage, distilled, all (gin, rum, vodka, whiskey) 80 proof|рюмка=42
+Напитки|Эспрессо|эспрессо|beverages, coffee, brewed, espresso, restaurant-prepared|чашка=30
+Напитки|Протеиновый коктейль|протеин|beverages, protein powder whey based|мерная ложка=32
+Сладкое и снеки|Шоколад тёмный|горький шоколад|chocolate, dark, 70-85% cacao solids|долька=5;плитка=100
+Сладкое и снеки|Шоколад молочный|шоколад|candies, milk chocolate|долька=5;плитка=100
+Сладкое и снеки|Печенье|печенье|cookies, butter, commercially prepared, enriched|шт=5
+Сладкое и снеки|Печенье овсяное|овсяное печенье|cookies, oatmeal, commercially prepared, regular|шт=15
+Сладкое и снеки|Торт|торт,пирожное|cake, chocolate, commercially prepared with chocolate frosting, in-store bakery|кусок=64
+Сладкое и снеки|Кекс|маффин|muffins, blueberry, commercially prepared (includes mini-muffins)|шт=113
+Сладкое и снеки|Круассан|круассан|croissants, butter|шт=57
+Сладкое и снеки|Пончик|суфгания,пончик|doughnuts, yeast-leavened, glazed, enriched (includes honey buns)|шт=60
+Сладкое и снеки|Мороженое|мороженое|ice creams, vanilla|шарик=66
+Сладкое и снеки|Чипсы|чипсы картофельные|snacks, potato chips, plain, salted|пачка 50 г=50;горсть=28
+Сладкое и снеки|Попкорн|попкорн|snacks, popcorn, air-popped|стакан=8
+Сладкое и снеки|Крендельки|претцели|snacks, pretzels, hard, plain, salted|горсть=28
+Сладкое и снеки|Халва|халва|candies, halavah, plain|кусок=30
+Сладкое и снеки|Вафли|вафли|cookies, sugar wafers with creme filling, regular|шт=9
+Сладкое и снеки|Батончик злаковый|батончик|snacks, granola bars, hard, plain|шт=25
+Готовые блюда|Пицца|пицца|pizza, cheese topping, regular crust, frozen, cooked|кусок=107
+Готовые блюда|Гамбургер|бургер|fast foods, hamburger; single, regular patty; plain|шт=90
+Готовые блюда|Чизбургер|чизбургер|fast foods, cheeseburger; single, regular patty; plain|шт=102
+Готовые блюда|Лазанья|лазанья|lasagna, cheese, frozen, prepared|порция=250
+Готовые блюда|Суп куриный|бульон,суп|soup, chicken noodle, canned, prepared with equal volume water|тарелка=250
+Готовые блюда|Суп овощной с мясом|суп|soup, vegetable, canned, prepared with equal volume water|тарелка=250
+Готовые блюда|Слоёное тесто (бурекас)|бурекас,слойка,слоеное тесто|puff pastry, frozen, ready-to-bake, baked|шт=100
+Готовые блюда|Блины|блины,оладьи|pancakes, plain, prepared from recipe|шт=38
+Готовые блюда|Котлета мясная|котлета|beef, ground, 80% lean meat / 20% fat, patty, cooked, pan-broiled|шт=80
+Готовые блюда|Наггетсы куриные|наггетсы|fast foods, chicken tenders|шт=16
+Напитки|Какао на молоке|какао,горячий шоколад|milk, chocolate beverage, hot cocoa, homemade|стакан=250
+Напитки|Кофе с молоком (латте)|латте,капучино,кофе с молоком|milk, lowfat, fluid, 1% milkfat, with added vitamin a and vitamin d|чашка латте (молоко)=200;капучино (молоко)=120

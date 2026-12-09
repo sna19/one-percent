@@ -1,0 +1,345 @@
+import { and, asc, desc, eq, gte, isNull, sql } from 'drizzle-orm';
+import { addDays, isDateStr, type DateStr } from '../../dates.js';
+import {
+	DEFAULT_PROFILE,
+	empty,
+	MEALS,
+	NUTRIENT_KEYS,
+	scale,
+	sum,
+	targetsOf,
+	tdeeFromData,
+	trendOf,
+	trendOn,
+	weeklyRate,
+	type Body,
+	type DayData,
+	type Entry,
+	type FoodView,
+	type Meal,
+	type Nutrients,
+	type Portion,
+	type Profile,
+	type Recent,
+	type TrendPoint
+} from '../../food.js';
+import type { Db } from '../db.js';
+import { bodyWeights, customFoods, foodLog, foodProfile } from '../schema.js';
+import { InputError } from '../settings.js';
+import { catalogFood, everyday, searchCatalog } from './catalog.js';
+
+const nutrientsOf = (r: Record<string, unknown>): Nutrients => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (r[k] as number | null) ?? null])) as Nutrients;
+
+type CustomRow = typeof customFoods.$inferSelect;
+const customView = (r: CustomRow): FoodView => ({
+	ref: `custom:${r.id}`,
+	name: r.name,
+	sub: r.brand,
+	group: 'Мои продукты',
+	unit: r.unit,
+	per100: nutrientsOf(r),
+	portions: JSON.parse(r.portions) as Portion[],
+	source: 'custom'
+});
+
+export function foodOf(db: Db, ref: string): FoodView | null {
+	if (ref.startsWith('custom:')) {
+		const r = db.select().from(customFoods).where(eq(customFoods.id, Number(ref.slice(7)))).get();
+		return r ? customView(r) : null;
+	}
+	const f = catalogFood(ref);
+	return f ? { ref: f.ref, name: f.name, sub: f.everyday ? f.en : null, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.everyday ? 'everyday' : 'usda' } : null;
+}
+
+/** the owner's foods first (by name), then the catalog */
+export function searchFoods(db: Db, q: string): FoodView[] {
+	const words = q.toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
+	if (!words.length) return [];
+	const own = db
+		.select()
+		.from(customFoods)
+		.where(isNull(customFoods.archivedAt))
+		.all()
+		.filter((r) => {
+			const hay = `${r.name} ${r.brand ?? ''} ${r.barcode ?? ''}`.toLowerCase().replace(/ё/g, 'е');
+			return words.every((w) => hay.includes(w));
+		})
+		.map(customView);
+	return [...own, ...searchCatalog(q, 40).map((f) => foodOf(db, f.ref)!)];
+}
+
+/** the everyday foods with Russian names, in the catalog's order of groups: what the picker shows before a word is typed */
+export const everydayFoods = (db: Db): FoodView[] => everyday().map((f) => foodOf(db, f.ref)!);
+
+export function customList(db: Db): FoodView[] {
+	return db.select().from(customFoods).where(isNull(customFoods.archivedAt)).orderBy(asc(customFoods.name)).all().map(customView);
+}
+
+// ── the profile ──────────────────────────────────────────────────────────────────────────────────
+
+export function profileOf(db: Db): Profile {
+	const r = db.select().from(foodProfile).where(eq(foodProfile.id, 1)).get();
+	if (!r) return { ...DEFAULT_PROFILE };
+	const { id: _, updatedAt: __, ...p } = r;
+	return p;
+}
+
+export function saveProfile(db: Db, b: Record<string, unknown>) {
+	const num = (k: string, lo: number, hi: number, int = false): number | null => {
+		const v = b[k];
+		if (v === null || v === undefined || v === '') return null;
+		const n = Number(v);
+		if (!Number.isFinite(n) || n < lo || n > hi || (int && !Number.isInteger(n))) throw new InputError(`Неверное значение: ${k}`);
+		return n;
+	};
+	const p: Profile = {
+		sex: b.sex === 'm' || b.sex === 'f' ? b.sex : null,
+		birthYear: num('birthYear', 1920, new Date().getFullYear() - 14, true),
+		heightCm: num('heightCm', 120, 230),
+		activity: num('activity', 1.1, 2) ?? DEFAULT_PROFILE.activity,
+		goalKg: num('goalKg', 35, 300),
+		paceKg: num('paceKg', 0, 1) ?? DEFAULT_PROFILE.paceKg,
+		proteinPerKg: num('proteinPerKg', 0.8, 2.5) ?? DEFAULT_PROFILE.proteinPerKg,
+		sodiumMg: num('sodiumMg', 1000, 4000, true) ?? DEFAULT_PROFILE.sodiumMg,
+		kcalOverride: num('kcalOverride', 1000, 5000, true)
+	};
+	db.insert(foodProfile)
+		.values({ id: 1, ...p })
+		.onConflictDoUpdate({ target: foodProfile.id, set: { ...p, updatedAt: new Date().toISOString() } })
+		.run();
+}
+
+// ── the diary ────────────────────────────────────────────────────────────────────────────────────
+
+const isMeal = (m: unknown): m is Meal => MEALS.some((x) => x.key === m);
+function amountOf(v: unknown): number {
+	const n = Number(v);
+	if (!Number.isFinite(n) || n <= 0 || n > 5000) throw new InputError('Количество — число больше нуля');
+	return Math.round(n * 100) / 100;
+}
+/** grams of `amount` of this portion; '' — the amount is in grams */
+function gramsOf(f: FoodView, amount: number, portion: string): number {
+	if (!portion) return amount;
+	const p = f.portions.find((x) => x.label === portion);
+	if (!p) throw new InputError('Нет такой порции');
+	return Math.round(amount * p.grams * 10) / 10;
+}
+const row = (n: Nutrients) => ({ ...n, kcal: Math.round(n.kcal ?? 0) });
+
+export function addEntry(db: Db, b: { date?: unknown; meal?: unknown; ref?: unknown; amount?: unknown; portion?: unknown }): number {
+	if (!isDateStr(b.date)) throw new InputError('Неверная дата');
+	if (!isMeal(b.meal)) throw new InputError('Приём пищи: завтрак, обед, ужин или перекус');
+	const f = typeof b.ref === 'string' ? foodOf(db, b.ref) : null;
+	if (!f) throw new InputError('Продукт не найден');
+	const amount = amountOf(b.amount);
+	const portion = typeof b.portion === 'string' ? b.portion : '';
+	const grams = gramsOf(f, amount, portion);
+	return db
+		.insert(foodLog)
+		.values({ date: b.date, meal: b.meal, ref: f.ref, name: f.name, amount, portion, grams, ...row(scale(f.per100, grams)) })
+		.returning({ id: foodLog.id })
+		.get().id;
+}
+
+/** calories (and, if known, protein, fat, carbs) without a food: a restaurant, a guess */
+export function quickAdd(db: Db, b: { date?: unknown; meal?: unknown; kcal?: unknown; p?: unknown; f?: unknown; c?: unknown; name?: unknown }): number {
+	if (!isDateStr(b.date)) throw new InputError('Неверная дата');
+	if (!isMeal(b.meal)) throw new InputError('Приём пищи: завтрак, обед, ужин или перекус');
+	const kcal = Number(b.kcal);
+	if (!Number.isFinite(kcal) || kcal <= 0 || kcal > 10000) throw new InputError('Калории — число больше нуля');
+	const g = (v: unknown) => (v === null || v === undefined || v === '' ? null : Math.max(0, Math.round(Number(v) * 10) / 10) || null);
+	const n = { ...empty(), kcal: Math.round(kcal), p: g(b.p), f: g(b.f), c: g(b.c) };
+	const name = typeof b.name === 'string' && b.name.trim() ? b.name.trim().slice(0, 80) : 'Быстрая запись';
+	return db
+		.insert(foodLog)
+		.values({ date: b.date, meal: b.meal, ref: 'quick', name, amount: 1, portion: '', grams: null, ...row(n) })
+		.returning({ id: foodLog.id })
+		.get().id;
+}
+
+/** a new amount, portion or meal: the entry's own nutrients are scaled — a food changed since does not change it */
+export function updateEntry(db: Db, id: unknown, b: { amount?: unknown; portion?: unknown; meal?: unknown; kcal?: unknown }) {
+	if (!Number.isInteger(id)) throw new InputError('Неверный идентификатор');
+	const e = db.select().from(foodLog).where(eq(foodLog.id, id as number)).get();
+	if (!e) throw new InputError('Запись не найдена');
+	const set: Partial<typeof foodLog.$inferInsert> = {};
+	if (b.meal !== undefined) {
+		if (!isMeal(b.meal)) throw new InputError('Приём пищи: завтрак, обед, ужин или перекус');
+		set.meal = b.meal;
+	}
+	if (e.ref === 'quick' && b.kcal !== undefined) {
+		const kcal = Number(b.kcal);
+		if (!Number.isFinite(kcal) || kcal <= 0) throw new InputError('Калории — число больше нуля');
+		set.kcal = Math.round(kcal);
+	} else if (b.amount !== undefined && e.grams) {
+		const amount = amountOf(b.amount);
+		const portion = typeof b.portion === 'string' ? b.portion : e.portion;
+		// the grams of a portion: from the food if it is still there, else from the entry itself
+		const f = foodOf(db, e.ref);
+		const per = portion === e.portion && e.portion ? e.grams / e.amount : portion ? (f?.portions.find((x) => x.label === portion)?.grams ?? null) : 1;
+		if (per === null) throw new InputError('Нет такой порции');
+		const grams = Math.round(amount * per * 10) / 10;
+		const per100 = Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, e[k] === null ? null : (e[k]! / e.grams!) * 100])) as Nutrients;
+		Object.assign(set, { amount, portion, grams, ...row(scale(per100, grams)) });
+	}
+	if (Object.keys(set).length) db.update(foodLog).set(set).where(eq(foodLog.id, e.id)).run();
+}
+
+export function deleteEntry(db: Db, id: unknown) {
+	if (!Number.isInteger(id)) throw new InputError('Неверный идентификатор');
+	db.delete(foodLog).where(eq(foodLog.id, id as number)).run();
+}
+
+/** «Как вчера»: a meal of one day written again on another (all meals when `meal` is not given) */
+export function copyMeal(db: Db, from: unknown, to: unknown, meal?: unknown): number {
+	if (!isDateStr(from) || !isDateStr(to)) throw new InputError('Неверная дата');
+	if (meal !== undefined && meal !== null && !isMeal(meal)) throw new InputError('Неверный приём пищи');
+	const list = db
+		.select()
+		.from(foodLog)
+		.where(meal ? and(eq(foodLog.date, from), eq(foodLog.meal, meal as Meal)) : eq(foodLog.date, from))
+		.orderBy(asc(foodLog.id))
+		.all();
+	db.transaction((tx) => {
+		for (const { id: _, createdAt: __, ...e } of list) tx.insert(foodLog).values({ ...e, date: to }).run();
+	});
+	return list.length;
+}
+
+export function entriesOf(db: Db, date: DateStr): Entry[] {
+	return db
+		.select()
+		.from(foodLog)
+		.where(eq(foodLog.date, date))
+		.orderBy(asc(foodLog.id))
+		.all()
+		.map(({ createdAt: _, ...e }) => e);
+}
+
+/** the foods eaten in the last 90 days, the most frequent first, each as it was eaten last */
+export function recentFoods(db: Db, today: DateStr, limit = 30): Recent[] {
+	const rows = db
+		.select()
+		.from(foodLog)
+		.where(gte(foodLog.date, addDays(today, -90)))
+		.orderBy(desc(foodLog.date), desc(foodLog.id))
+		.all()
+		.filter((e) => e.ref !== 'quick');
+	const m = new Map<string, Recent>();
+	for (const e of rows) {
+		const key = `${e.ref}|${e.name}`;
+		const x = m.get(key);
+		if (x) x.times++;
+		else m.set(key, { ref: e.ref, name: e.name, amount: e.amount, portion: e.portion, grams: e.grams, kcal: e.kcal, meal: e.meal, times: 1 });
+	}
+	return [...m.values()].sort((a, b) => b.times - a.times).slice(0, limit);
+}
+
+// ── custom foods ─────────────────────────────────────────────────────────────────────────────────
+
+/** a food from a label: per 100 g; salt may come as salt (g) — it is kept as sodium */
+export function saveCustom(db: Db, b: Record<string, unknown>): number {
+	const name = typeof b.name === 'string' ? b.name.trim() : '';
+	if (!name || name.length > 80) throw new InputError('Название — от 1 до 80 знаков');
+	const n = empty();
+	for (const k of NUTRIENT_KEYS) {
+		const v = b[k];
+		if (v === null || v === undefined || v === '') continue;
+		const x = Number(v);
+		if (!Number.isFinite(x) || x < 0 || x > (k === 'kcal' ? 900 : k === 'na' || k === 'k' || k === 'ca' ? 40000 : 1000)) throw new InputError(`Неверное значение: ${k}`);
+		n[k] = x;
+	}
+	if (b.salt !== undefined && b.salt !== null && b.salt !== '' && n.na === null) {
+		const s = Number(b.salt);
+		if (!Number.isFinite(s) || s < 0 || s > 100) throw new InputError('Соль — граммы на 100 г');
+		n.na = Math.round((s * 1000) / 2.54);
+	}
+	if (n.kcal === null) {
+		if (n.p === null && n.f === null && n.c === null) throw new InputError('Нужны калории на 100 г');
+		n.kcal = Math.round((n.p ?? 0) * 4 + (n.f ?? 0) * 9 + (n.c ?? 0) * 4);
+	}
+	const portions = (Array.isArray(b.portions) ? b.portions : [])
+		.map((p: { label?: unknown; grams?: unknown }) => ({ label: String(p?.label ?? '').trim().slice(0, 30), grams: Number(p?.grams) }))
+		.filter((p) => p.label && Number.isFinite(p.grams) && p.grams > 0 && p.grams <= 5000);
+	const values = {
+		name,
+		brand: typeof b.brand === 'string' && b.brand.trim() ? b.brand.trim().slice(0, 60) : null,
+		barcode: typeof b.barcode === 'string' && /^\d{6,14}$/.test(b.barcode.trim()) ? b.barcode.trim() : null,
+		unit: b.unit === 'ml' ? ('ml' as const) : ('g' as const),
+		...n,
+		kcal: n.kcal,
+		portions: JSON.stringify(portions)
+	};
+	if (b.id !== undefined && b.id !== null) {
+		const id = Number(b.id);
+		const changes = db.update(customFoods).set(values).where(eq(customFoods.id, id)).run().changes;
+		if (!changes) throw new InputError('Продукт не найден');
+		return id;
+	}
+	return db.insert(customFoods).values(values).returning({ id: customFoods.id }).get().id;
+}
+
+export function archiveCustom(db: Db, id: unknown) {
+	if (!Number.isInteger(id)) throw new InputError('Неверный идентификатор');
+	db.update(customFoods)
+		.set({ archivedAt: new Date().toISOString() })
+		.where(eq(customFoods.id, id as number))
+		.run();
+}
+
+// ── weight ───────────────────────────────────────────────────────────────────────────────────────
+
+export function setWeight(db: Db, date: unknown, kg: unknown) {
+	if (!isDateStr(date)) throw new InputError('Неверная дата');
+	if (kg === null || kg === '') return void db.delete(bodyWeights).where(eq(bodyWeights.date, date)).run();
+	const x = Number(kg);
+	if (!Number.isFinite(x) || x < 30 || x > 350) throw new InputError('Вес — от 30 до 350 кг');
+	const v = Math.round(x * 10) / 10;
+	db.insert(bodyWeights).values({ date, kg: v }).onConflictDoUpdate({ target: bodyWeights.date, set: { kg: v } }).run();
+}
+
+export function weights(db: Db): TrendPoint[] {
+	return trendOf(db.select({ date: bodyWeights.date, kg: bodyWeights.kg }).from(bodyWeights).orderBy(asc(bodyWeights.date)).all());
+}
+
+/** calories a day, the days with something written */
+export function intakeByDay(db: Db, from: DateStr): { date: DateStr; kcal: number }[] {
+	return db
+		.select({ date: foodLog.date, kcal: sql<number>`sum(${foodLog.kcal})` })
+		.from(foodLog)
+		.where(gte(foodLog.date, from))
+		.groupBy(foodLog.date)
+		.orderBy(asc(foodLog.date))
+		.all();
+}
+
+// ── what the screens get ─────────────────────────────────────────────────────────────────────────
+
+export function bodyOf(db: Db, date: DateStr, today: DateStr): Body & { points: TrendPoint[] } {
+	const profile = profileOf(db);
+	const points = weights(db);
+	const trendKg = trendOn(points, date);
+	const tdeeData = tdeeFromData(intakeByDay(db, addDays(today, -60)), points, today);
+	return {
+		profile,
+		targets: targetsOf(profile, trendKg ?? points.at(-1)?.kg ?? null, Number(today.slice(0, 4)), tdeeData?.tdee ?? null),
+		trendKg,
+		dayKg: points.find((p) => p.date === date)?.kg ?? null,
+		weeklyKg: weeklyRate(points, today),
+		tdeeData,
+		points
+	};
+}
+
+export function dayData(db: Db, date: DateStr, today: DateStr): DayData {
+	const entries = entriesOf(db, date);
+	const { points: _, ...body } = bodyOf(db, date, today);
+	return {
+		date,
+		entries,
+		totals: sum(entries),
+		body,
+		recent: recentFoods(db, today),
+		custom: customList(db)
+	};
+}

@@ -342,3 +342,84 @@ export const bpFactorValues = sqliteTable(
 	},
 	(t) => [uniqueIndex('bp_factor_values_day').on(t.date, t.factorId)]
 );
+
+/**
+ * «Питание» (owner 9.12.2026): what was eaten, the foods of his own, his weight and the profile the targets come from.
+ * The catalog of everyday foods is not here: it ships with the app (src/lib/server/food/, USDA FoodData Central).
+ */
+const nutrientColumns = () => ({
+	kcal: real('kcal').notNull(),
+	p: real('p'),
+	f: real('f'),
+	c: real('c'),
+	fib: real('fib'),
+	sug: real('sug'),
+	sat: real('sat'),
+	na: real('na'),
+	k: real('k'),
+	ca: real('ca'),
+	fe: real('fe'),
+	mg: real('mg'),
+	vc: real('vc'),
+	vd: real('vd'),
+	b12: real('b12'),
+	chol: real('chol'),
+	alc: real('alc')
+});
+
+/** a food of the owner's own (from a package's label): per 100 g or 100 ml */
+export const customFoods = sqliteTable('custom_foods', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	name: text('name').notNull(),
+	brand: text('brand'),
+	barcode: text('barcode'),
+	/** g — weighed, ml — poured */
+	unit: text('unit', { enum: ['g', 'ml'] }).notNull().default('g'),
+	...nutrientColumns(),
+	/** [{ label, grams }] JSON: «шт» = 30 g, «упаковка» = 200 g */
+	portions: text('portions').notNull().default('[]'),
+	archivedAt: text('archived_at'),
+	createdAt: createdAt()
+});
+
+/**
+ * An entry of the diary: the food as it was then — its name and its nutrients for the amount eaten are kept, so a
+ * food changed later does not rewrite the past. `ref`: 'usda:<fdc id>', 'custom:<id>', or 'quick' (calories only).
+ */
+export const foodLog = sqliteTable('food_log', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	date: text('date').notNull(),
+	meal: text('meal', { enum: ['breakfast', 'lunch', 'dinner', 'snack'] }).notNull(),
+	ref: text('ref').notNull(),
+	name: text('name').notNull(),
+	/** how much in the portion's units: 2 (шт), 150 (г) */
+	amount: real('amount').notNull(),
+	/** the portion's label, '' for grams */
+	portion: text('portion').notNull().default(''),
+	/** grams (or ml) eaten; null for a quick entry */
+	grams: real('grams'),
+	...nutrientColumns(),
+	createdAt: createdAt()
+});
+
+/** one weighing a day, the morning's */
+export const bodyWeights = sqliteTable('body_weights', {
+	date: text('date').primaryKey(),
+	kg: real('kg').notNull(),
+	createdAt: createdAt()
+});
+
+/** the profile the targets come from: one row */
+export const foodProfile = sqliteTable('food_profile', {
+	id: integer('id').primaryKey(),
+	sex: text('sex', { enum: ['m', 'f'] }),
+	birthYear: integer('birth_year'),
+	heightCm: real('height_cm'),
+	activity: real('activity').notNull().default(1.375),
+	goalKg: real('goal_kg'),
+	paceKg: real('pace_kg').notNull().default(0.5),
+	proteinPerKg: real('protein_per_kg').notNull().default(1.5),
+	sodiumMg: integer('sodium_mg').notNull().default(2000),
+	kcalOverride: integer('kcal_override'),
+	updatedAt: createdAt()
+});

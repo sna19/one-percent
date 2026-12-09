@@ -1,0 +1,336 @@
+import { addDays, diffDays, type DateStr } from './dates.js';
+
+/**
+ * «Питание» (owner 9.12.2026): «одна из самых больших проблем — я не знаю сколько калорий я потребляю. Только когда
+ * записываются калории — есть контроль… белки, углеводы, жиры, витамины, и СОЛЬ!». Pure logic shared by the server and
+ * the screens: the nutrients, the day's targets, the weight's trend. The design follows the research in
+ * docs/specs/014-food-tracker.md: logging often matters more than logging exactly, so the fewest taps; salt and potassium
+ * in front for the blood pressure; a smoothed weight trend instead of the day's number.
+ */
+
+/** per 100 g (or 100 ml) of a food, or the total of an entry; null — not known */
+export const NUTRIENT_KEYS = ['kcal', 'p', 'f', 'c', 'fib', 'sug', 'sat', 'na', 'k', 'ca', 'fe', 'mg', 'vc', 'vd', 'b12', 'chol', 'alc'] as const;
+export type NutrientKey = (typeof NUTRIENT_KEYS)[number];
+export type Nutrients = Record<NutrientKey, number | null>;
+
+export interface NutrientInfo {
+	key: NutrientKey;
+	label: string;
+	unit: string;
+	/** a daily value for «% of the day» when the profile gives none (adult man, WHO / ESC 2024 / US DV) */
+	daily: number | null;
+	/** less is better (an upper limit) */
+	limit?: boolean;
+}
+export const NUTRIENTS: NutrientInfo[] = [
+	{ key: 'kcal', label: 'Калории', unit: 'ккал', daily: null },
+	{ key: 'p', label: 'Белки', unit: 'г', daily: null },
+	{ key: 'f', label: 'Жиры', unit: 'г', daily: null },
+	{ key: 'sat', label: 'насыщенные', unit: 'г', daily: 20, limit: true },
+	{ key: 'c', label: 'Углеводы', unit: 'г', daily: null },
+	{ key: 'sug', label: 'сахара', unit: 'г', daily: 50, limit: true },
+	{ key: 'fib', label: 'Клетчатка', unit: 'г', daily: 30 },
+	{ key: 'na', label: 'Натрий', unit: 'мг', daily: 2000, limit: true },
+	{ key: 'k', label: 'Калий', unit: 'мг', daily: 3500 },
+	{ key: 'ca', label: 'Кальций', unit: 'мг', daily: 1000 },
+	{ key: 'mg', label: 'Магний', unit: 'мг', daily: 400 },
+	{ key: 'fe', label: 'Железо', unit: 'мг', daily: 8 },
+	{ key: 'vc', label: 'Витамин C', unit: 'мг', daily: 90 },
+	{ key: 'vd', label: 'Витамин D', unit: 'мкг', daily: 15 },
+	{ key: 'b12', label: 'Витамин B12', unit: 'мкг', daily: 2.4 },
+	{ key: 'chol', label: 'Холестерин', unit: 'мг', daily: 300, limit: true },
+	{ key: 'alc', label: 'Алкоголь', unit: 'г', daily: null }
+];
+export const empty = (): Nutrients => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, null])) as Nutrients;
+
+/** salt from sodium: 1 g of sodium is 2.54 g of salt */
+export const SALT_PER_NA = 2.54;
+export const saltG = (naMg: number | null) => (naMg === null ? null : (naMg * SALT_PER_NA) / 1000);
+
+/** a food's nutrients for this many grams */
+export function scale(per100: Nutrients, grams: number): Nutrients {
+	const out = empty();
+	for (const k of NUTRIENT_KEYS) out[k] = per100[k] === null ? null : Math.round(per100[k]! * grams) / 100;
+	return out;
+}
+/** the sum of entries: a nutrient unknown in some entries counts what is known */
+export function sum(list: Nutrients[]): Nutrients {
+	const out = empty();
+	for (const n of list) for (const k of NUTRIENT_KEYS) if (n[k] !== null) out[k] = (out[k] ?? 0) + n[k]!;
+	for (const k of NUTRIENT_KEYS) if (out[k] !== null) out[k] = Math.round(out[k]! * 100) / 100;
+	return out;
+}
+
+export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export const MEALS: { key: Meal; label: string }[] = [
+	{ key: 'breakfast', label: 'Завтрак' },
+	{ key: 'lunch', label: 'Обед' },
+	{ key: 'dinner', label: 'Ужин' },
+	{ key: 'snack', label: 'Перекусы' }
+];
+/** the meal the clock suggests: before 11 — breakfast, before 16 — lunch, before 21 — dinner, then a snack */
+export function mealOf(hour: number): Meal {
+	return hour < 11 ? 'breakfast' : hour < 16 ? 'lunch' : hour < 21 ? 'dinner' : 'snack';
+}
+
+export interface Portion {
+	label: string;
+	grams: number;
+}
+
+/** USDA's portion words in Russian: «1 cup, chopped» → «стакан, chopped» is enough to understand */
+const WORDS: [RegExp, string][] = [
+	[/\bfl oz\b/gi, 'жидк. унция'],
+	[/\bcups?\b/gi, 'стакан'],
+	[/\b(tbsp|tablespoons?)\b/gi, 'ст. ложка'],
+	[/\b(tsp|teaspoons?)\b/gi, 'ч. ложка'],
+	[/\boz\b/gi, 'унция'],
+	[/\bslices?\b/gi, 'ломтик'],
+	[/\bpieces?\b/gi, 'кусок'],
+	[/\bservings?\b/gi, 'порция'],
+	[/\blarge\b/gi, 'крупный'],
+	[/\bmedium\b/gi, 'средний'],
+	[/\bsmall\b/gi, 'маленький'],
+	[/\bextra\b/gi, 'очень'],
+	[/\bwhole\b/gi, 'целый'],
+	[/\b(package|container)\b/gi, 'упаковка'],
+	[/\bbottle\b/gi, 'бутылка'],
+	[/\bcan\b/gi, 'банка'],
+	[/\bfruit\b/gi, 'плод'],
+	[/\bpat\b/gi, 'кусочек'],
+	[/\bstalk\b/gi, 'стебель'],
+	[/\bleaf\b/gi, 'лист']
+];
+export const ruPortion = (s: string) => WORDS.reduce((x, [re, to]) => x.replace(re, to), s);
+
+export type Sex = 'm' | 'f';
+export interface Profile {
+	sex: Sex | null;
+	birthYear: number | null;
+	heightCm: number | null;
+	/** the activity factor over the resting energy: 1.2 sitting … 1.725 very active */
+	activity: number;
+	goalKg: number | null;
+	/** kg a week to lose; 0 — keep */
+	paceKg: number;
+	/** g of protein per kg of the goal weight (or the current one without a goal) */
+	proteinPerKg: number;
+	/** the day's sodium limit, mg; ESC 2024: under 2 g */
+	sodiumMg: number;
+	/** the owner's own calorie target over the computed one */
+	kcalOverride: number | null;
+}
+export const DEFAULT_PROFILE: Profile = { sex: null, birthYear: null, heightCm: null, activity: 1.375, goalKg: null, paceKg: 0.5, proteinPerKg: 1.5, sodiumMg: 2000, kcalOverride: null };
+export const ACTIVITY: { value: number; label: string; hint: string }[] = [
+	{ value: 1.2, label: 'Сидячий', hint: 'офис, почти без прогулок' },
+	{ value: 1.375, label: 'Лёгкий', hint: 'прогулки, 1–3 тренировки в неделю' },
+	{ value: 1.55, label: 'Средний', hint: '3–5 тренировок или работа на ногах' },
+	{ value: 1.725, label: 'Высокий', hint: 'тренировки почти каждый день' }
+];
+export const PACES = [0, 0.25, 0.5, 0.75, 1];
+/** 1 kg of body weight in kcal — the static rule (Hall 2011: the body adapts, so it is a start, not a law) */
+export const KCAL_PER_KG = 7700;
+
+export interface Targets {
+	/** resting energy, Mifflin–St Jeor */
+	bmr: number | null;
+	/** the day's spend: resting × activity */
+	tdee: number | null;
+	kcal: number | null;
+	p: number | null;
+	f: number | null;
+	c: number | null;
+	fib: number;
+	na: number;
+	k: number;
+	/** where kcal came from */
+	source: 'own' | 'formula' | 'none';
+	/** the floor kept the target from going lower */
+	floored: boolean;
+}
+
+/** Mifflin–St Jeor (Frankenfield 2005: the most reliable in obesity, ±10% for most) */
+export function bmrOf(p: Pick<Profile, 'sex' | 'birthYear' | 'heightCm'>, kg: number | null, year: number): number | null {
+	if (!p.sex || !p.birthYear || !p.heightCm || !kg) return null;
+	return Math.round(10 * kg + 6.25 * p.heightCm - 5 * (year - p.birthYear) + (p.sex === 'm' ? 5 : -161));
+}
+
+/**
+ * The day's targets: the spend less the pace's deficit (0.5 kg a week ≈ 550 kcal), never under 1500 (men) / 1200
+ * (women) without a doctor; protein by the goal weight; fat 30% of the calories, carbs the rest; fiber 30 g;
+ * sodium by the profile, potassium 3.5 g (WHO).
+ */
+export function targetsOf(p: Profile, kg: number | null, year: number, tdeeOwn: number | null = null): Targets {
+	const bmr = bmrOf(p, kg, year);
+	const tdee = tdeeOwn ?? (bmr === null ? null : Math.round(bmr * p.activity));
+	const floor = p.sex === 'f' ? 1200 : 1500;
+	let kcal: number | null = null;
+	let floored = false;
+	let source: Targets['source'] = 'none';
+	if (p.kcalOverride) ((kcal = p.kcalOverride), (source = 'own'));
+	else if (tdee !== null) {
+		const raw = tdee - Math.round((p.paceKg * KCAL_PER_KG) / 7);
+		floored = raw < floor;
+		kcal = Math.round(Math.max(raw, floor) / 10) * 10;
+		source = 'formula';
+	}
+	const ref = p.goalKg ?? kg;
+	const protein = ref ? Math.round(ref * p.proteinPerKg) : null;
+	const fat = kcal ? Math.round((kcal * 0.3) / 9) : null;
+	const carbs = kcal && protein !== null && fat !== null ? Math.max(Math.round((kcal - protein * 4 - fat * 9) / 4), 0) : null;
+	return { bmr, tdee, kcal, p: protein, f: fat, c: carbs, fib: p.sex === 'f' ? 25 : 30, na: p.sodiumMg, k: 3500, source, floored };
+}
+
+export interface WeightPoint {
+	date: DateStr;
+	kg: number;
+}
+export interface TrendPoint extends WeightPoint {
+	trend: number;
+}
+/**
+ * The weight's trend: an exponential moving average over the days (a tenth of each new weighing), the gaps filled by
+ * the last trend — the day's water and salt swing a kilo, the trend shows where the body goes.
+ */
+export function trendOf(list: WeightPoint[], alpha = 0.1): TrendPoint[] {
+	const sorted = [...list].sort((a, b) => a.date.localeCompare(b.date));
+	const out: TrendPoint[] = [];
+	let t: number | null = null;
+	let prev: DateStr | null = null;
+	for (const w of sorted) {
+		if (t === null) t = w.kg;
+		else {
+			// a gap of several days: the trend moves as if each missing day weighed what this day weighs
+			const gap = Math.max(diffDays(prev!, w.date), 1);
+			for (let i = 0; i < gap; i++) t = t + alpha * (w.kg - t);
+		}
+		prev = w.date;
+		out.push({ ...w, trend: Math.round(t * 100) / 100 });
+	}
+	return out;
+}
+/** the trend on a day: the last point on or before it */
+export function trendOn(points: TrendPoint[], date: DateStr): number | null {
+	let x: number | null = null;
+	for (const p of points) if (p.date <= date) x = p.trend;
+	return x;
+}
+/** kg a week the trend moved over the last `days` (null without a weighing that far back) */
+export function weeklyRate(points: TrendPoint[], today: DateStr, days = 14): number | null {
+	if (points.length < 2) return null;
+	const first = points.find((p) => p.date >= addDays(today, -days)) ?? points[0];
+	const last = points.at(-1)!;
+	const span = diffDays(first.date, last.date);
+	if (span < 6) return null;
+	return Math.round(((last.trend - first.trend) / span) * 7 * 100) / 100;
+}
+
+/**
+ * The spend from the owner's own numbers (MacroFactor's idea): over the last weeks, what was eaten less what the
+ * trend says was lost — `intake − Δkg × 7700 / days`. Only with 14+ days of weighings and food on 80% of the days:
+ * the days not written would read as days not eaten.
+ */
+export function tdeeFromData(intake: { date: DateStr; kcal: number }[], points: TrendPoint[], today: DateStr, days = 21): { tdee: number; days: number } | null {
+	const from = addDays(today, -days);
+	const inside = points.filter((p) => p.date >= from && p.date < today);
+	if (inside.length < 2) return null;
+	const span = diffDays(inside[0].date, inside.at(-1)!.date);
+	if (span < 14) return null;
+	const eaten = intake.filter((x) => x.date >= inside[0].date && x.date < inside.at(-1)!.date && x.kcal > 0);
+	if (eaten.length < span * 0.8) return null;
+	const avg = eaten.reduce((n, x) => n + x.kcal, 0) / eaten.length;
+	const lost = inside[0].trend - inside.at(-1)!.trend;
+	return { tdee: Math.round((avg + (lost * KCAL_PER_KG) / span) / 10) * 10, days: span };
+}
+
+/** «1 250» → numbers as the screen shows them */
+export const fmt = (x: number | null | undefined, d = 0) => (x === null || x === undefined ? '—' : x.toLocaleString('ru-RU', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
+
+// ── what the screens get (the server builds it: src/lib/server/food/diary.ts) ───────────────────────
+
+/** A food as the screens see it: from the catalog or the owner's own. */
+export interface FoodView {
+	ref: string;
+	name: string;
+	/** a note under the name: USDA's English name, the brand */
+	sub: string | null;
+	group: string | null;
+	unit: 'g' | 'ml';
+	per100: Nutrients;
+	portions: Portion[];
+	source: 'everyday' | 'usda' | 'custom';
+}
+
+export interface Entry extends Nutrients {
+	id: number;
+	date: DateStr;
+	meal: Meal;
+	ref: string;
+	name: string;
+	amount: number;
+	portion: string;
+	grams: number | null;
+	kcal: number;
+}
+
+/** a food eaten before: one tap adds it again as it was last time */
+export interface Recent {
+	ref: string;
+	name: string;
+	amount: number;
+	portion: string;
+	grams: number | null;
+	kcal: number;
+	meal: Meal;
+	times: number;
+}
+
+export interface Body {
+	profile: Profile;
+	targets: Targets;
+	/** the trend's weight today (or the last known) */
+	trendKg: number | null;
+	/** the weighing of the day asked, if any */
+	dayKg: number | null;
+	weeklyKg: number | null;
+	/** the spend from the owner's own data, when there is enough */
+	tdeeData: { tdee: number; days: number } | null;
+}
+
+export interface DayData {
+	date: DateStr;
+	entries: Entry[];
+	totals: Nutrients;
+	body: Body;
+	recent: Recent[];
+	custom: FoodView[];
+}
+
+/** «2 шт · 100 г», «ломтик · 32 г», «1,5 × стакан · 252 г», «150 г» — an entry's amount as a line under its name */
+export function amountText(amount: number, portion: string, grams: number | null, unit: 'g' | 'ml' = 'g'): string {
+	const u = unit === 'ml' ? 'мл' : 'г';
+	if (!portion) return `${fmt(amount, 1)} ${u}`;
+	const n = portion === 'шт' ? `${fmt(amount, 2)} шт` : amount === 1 ? portion : `${fmt(amount, 2)} × ${portion}`;
+	return `${n}${grams ? ` · ${fmt(grams)} ${u}` : ''}`;
+}
+/** salt as a short note: under 0.1 g it is not worth a word */
+export const saltText = (naMg: number | null) => {
+	const g = saltG(naMg);
+	return g === null || g < 0.1 ? null : `соль ${fmt(g, 1)} г`;
+};
+
+/** the nutrients per 100 g of an entry, from its own snapshot (an entry keeps what was true when it was written) */
+export function per100Of(e: Nutrients & { grams: number | null }): Nutrients | null {
+	if (!e.grams) return null;
+	const out = empty();
+	for (const k of NUTRIENT_KEYS) out[k] = e[k] === null ? null : (e[k]! / e.grams) * 100;
+	return out;
+}
+
+/** an upper limit's state for the day: under 75% — fine, up to 100% — close, above — over (words, not colour alone) */
+export type LimitState = 'ok' | 'near' | 'over';
+export const limitState = (value: number | null, limit: number): LimitState => {
+	const x = (value ?? 0) / limit;
+	return x > 1 ? 'over' : x >= 0.75 ? 'near' : 'ok';
+};
+export const LIMIT_LABEL: Record<LimitState, string> = { ok: 'в норме', near: 'близко к пределу', over: 'сверх предела' };
