@@ -13,8 +13,10 @@ export interface CatalogFood {
 	/** 'usda:<fdc id>' (a second everyday name on the same food: 'usda:<fdc id>#2') */
 	ref: string;
 	name: string;
-	/** the English name of USDA (shown under a Russian one) */
+	/** the English name of USDA */
 	en: string;
+	/** the Hebrew name (shown under a Russian one), null for a food of USDA only */
+	he: string | null;
 	group: string | null;
 	per100: Nutrients;
 	portions: Portion[];
@@ -24,14 +26,27 @@ export interface CatalogFood {
 	words: string;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}%]+/gu, ' ').trim();
+/**
+ * Words to compare: lower case, ё as е; Hebrew without niqqud and geresh (צ׳יפס = צ'יפס = ציפס) and with the final
+ * letters as the ordinary ones, so a word typed halfway still matches.
+ */
+const FINAL: Record<string, string> = { ך: 'כ', ם: 'מ', ן: 'נ', ף: 'פ', ץ: 'צ' };
+export const norm = (s: string) =>
+	s
+		.toLowerCase()
+		.replace(/[\u0591-\u05C7]/g, '')
+		.replace(/ё/g, 'е')
+		.replace(/[ךםןףץ]/g, (c) => FINAL[c])
+		.replace(/['"`’׳״]/g, '')
+		.replace(/[^\p{L}\p{N}%]+/gu, ' ')
+		.trim();
 
 let cache: { all: CatalogFood[]; byRef: Map<string, CatalogFood> } | null = null;
 
 function load() {
 	if (cache) return cache;
 	const usda = JSON.parse(files['./usda.json']) as { keys: string[]; foods: UsdaFood[] };
-	const ru = JSON.parse(files['./ru.json']) as { g: string; name: string; al: string[]; fdc: number; por: [string, number][] }[];
+	const ru = JSON.parse(files['./ru.json']) as { g: string; name: string; al: string[]; he: string[]; fdc: number; por: [string, number][] }[];
 	const order = NUTRIENT_KEYS.map((k) => usda.keys.indexOf(k));
 	const raw = new Map<number, UsdaFood>();
 	for (const f of usda.foods) raw.set(f[0], f);
@@ -54,11 +69,12 @@ function load() {
 			ref: n ? `usda:${r.fdc}#${n + 1}` : `usda:${r.fdc}`,
 			name: r.name,
 			en: f[1],
+			he: r.he[0] ?? null,
 			group: r.g,
 			per100: per100Of(f[3]),
 			portions: r.por.map(([label, grams]) => ({ label, grams })),
 			everyday: true,
-			words: norm([r.name, ...r.al, f[1]].join(' '))
+			words: norm([r.name, ...r.al, ...r.he, f[1]].join(' '))
 		});
 	}
 	for (const f of usda.foods) {
@@ -69,6 +85,7 @@ function load() {
 			ref: `usda:${f[0]}`,
 			name: f[1],
 			en: f[1],
+			he: null,
 			group: null,
 			per100,
 			portions: f[4].map(([label, grams]) => ({ label: ruPortion(label), grams })),

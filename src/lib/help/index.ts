@@ -39,5 +39,6 @@ export const ICON_NAMES = [
 	'sliders',
 	'badge-check',
 	'stethoscope',
-	'heart-pulse'
+	'heart-pulse',
+	'camera'
 ] as const;

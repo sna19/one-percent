@@ -71,8 +71,8 @@
 <div class="af">
 	<div class="head">
 		<div class="names">
-			<b>{name}</b>
-			{#if sub}<small>{sub}</small>{/if}
+			<b dir="auto">{name}</b>
+			{#if sub}<small dir="auto">{sub}</small>{/if}
 		</div>
 		{#if ondelete}
 			<button class="icon" onclick={del} aria-label="Удалить запись" title="Удалить" disabled={busy}><Trash2 size={20} /></button>

@@ -11,6 +11,17 @@ describe('food diary', () => {
 		expect(searchCatalog('chicken breast roasted').length).toBeGreaterThan(0);
 		expect(searchCatalog('')).toEqual([]);
 	});
+	it('finds them by Hebrew too: without niqqud, geresh or final letters mattering; own foods named in Hebrew', () => {
+		expect(searchCatalog('כוסמת')[0].name).toBe('Гречка варёная');
+		expect(searchCatalog('קוטג')[0].name).toMatch(/Творог/);
+		expect(searchCatalog("צ'יפס").map((f) => f.name)).toContain('Картофель фри');
+		expect(searchCatalog('לחמ מלא')[0].name).toBe('Хлеб цельнозерновой');
+		expect(searchCatalog('חוּמוּס')[0].name).toMatch(/Хумус/);
+		const { db } = openDb(':memory:');
+		expect(searchFoods(db, 'פיתה')[0]).toMatchObject({ name: 'Пита', sub: 'פיתה' });
+		saveCustom(db, { name: 'חטיף אגוזים', kcal: 480 });
+		expect(searchFoods(db, 'חטיף')[0]).toMatchObject({ name: 'חטיף אגוזים', source: 'custom' });
+	});
 	it('writes a food by its portion, keeps the nutrients of that amount, edits and removes', () => {
 		const { db } = openDb(':memory:');
 		const egg = searchFoods(db, 'яйцо варёное')[0];

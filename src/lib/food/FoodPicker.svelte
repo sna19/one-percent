@@ -12,6 +12,7 @@
 	import PackagePlus from '@lucide/svelte/icons/package-plus';
 	import Check from '@lucide/svelte/icons/check';
 	import Pencil from '@lucide/svelte/icons/pencil';
+	import Camera from '@lucide/svelte/icons/camera';
 	import Sheet from '#lib/Sheet.svelte';
 	import AmountForm from './AmountForm.svelte';
 	import CustomFoodForm from './CustomFoodForm.svelte';
@@ -23,7 +24,8 @@
 	 * «Добавить еду»: what was eaten before comes first, with «+» that writes it again as last time — the most
 	 * common entry is one tap; a word finds a food among the owner's own, the everyday ones and the whole USDA
 	 * catalog; a tap on a food asks how much. «Калории» writes a number without a food (a restaurant, a guess),
-	 * «Новый продукт» — from a label. The sheet stays open for the next food of the meal.
+	 * «Новый продукт» — from a label, typed or photographed (the camera beside the search: a food not in the bank is
+	 * one photo away). Hebrew names find the everyday foods too. The sheet stays open for the next food of the meal.
 	 */
 	interface Props {
 		meal: Meal;
@@ -47,6 +49,16 @@
 	let added = $state<string | null>(null);
 	let error = $state<string | null>(null);
 	let editCustom = $state<FoodView | null>(null);
+	/** a new food: from a label photo, or named by the words searched */
+	let photo = $state<File | null>(null);
+	let newName = $state('');
+	let camera = $state<HTMLInputElement>();
+	function newFood(file: File | null = null) {
+		editCustom = null;
+		photo = file;
+		newName = found && !found.length ? q.trim() : '';
+		view = 'custom';
+	}
 
 	onMount(() => {
 		if (!everydayCache)
@@ -101,15 +113,15 @@
 		chosen = { food, amount, portion };
 		view = 'amount';
 	}
-	const back = () => ((view = 'list'), (chosen = null), (editCustom = null));
+	const back = () => ((view = 'list'), (chosen = null), (editCustom = null), (photo = null));
 	const title = $derived(view === 'quick' ? 'Калории без продукта' : view === 'custom' ? (editCustom ? 'Свой продукт' : 'Новый продукт') : `Добавить · ${mealLabel}`);
 </script>
 
 {#snippet row(f: FoodView)}
 	<li class="frow">
 		<button class="pick" onclick={() => open(f.ref)}>
-			<span class="fn">{f.name}</span>
-			<small>{hint(f)}{f.sub && f.source !== 'everyday' ? ` · ${f.sub}` : ''}</small>
+			<span class="fn" dir="auto">{f.name}</span>
+			<small>{hint(f)}{#if f.sub} · <bdi>{f.sub}</bdi>{/if}</small>
 		</button>
 		{#if f.source === 'custom'}
 			<button class="mini" onclick={() => ((editCustom = f), (view = 'custom'))} aria-label="Изменить продукт: {f.name}" title="Изменить"><Pencil size={18} /></button>
@@ -156,6 +168,8 @@
 	{:else if view === 'custom'}
 		<CustomFoodForm
 			food={editCustom}
+			{photo}
+			name={newName}
 			onsubmit={async (x) => {
 				const r = await post({ action: 'custom', ...x, id: editCustom ? Number(editCustom.ref.slice(7)) : undefined });
 				if (!r.error && r.id) {
@@ -178,8 +192,14 @@
 		<div class="top">
 			<label class="search">
 				<Search size={18} />
-				<input type="search" bind:value={q} placeholder="Продукт: гречка, яйцо, хумус…" aria-label="Найти продукт" enterkeyhint="search" />
+				<input type="search" bind:value={q} dir="auto" placeholder="Продукт: гречка, חומוס, egg…" aria-label="Найти продукт" enterkeyhint="search" />
+				<button class="cam" onclick={() => camera?.click()} aria-label="Сфотографировать этикетку — новый продукт" title="Этикетка"><Camera size={20} /></button>
 			</label>
+			<input class="file" type="file" accept="image/*" capture="environment" bind:this={camera} onchange={(e) => {
+					const f = e.currentTarget.files?.[0];
+					e.currentTarget.value = '';
+					if (f) newFood(f);
+				}} />
 			<MealPicker bind:value={meal} />
 			{#if added}<p class="added" role="status"><Check size={16} />Записано: {added}</p>{/if}
 			{#if error}<p class="err" role="alert">{error}</p>{/if}
@@ -190,9 +210,13 @@
 				<ul class="list">
 					{#each found as f (f.ref)}{@render row(f)}{/each}
 				</ul>
-				<p class="muted small">Русские названия — частые продукты; остальное из базы USDA (по-английски: «chicken», «rice»).</p>
+				<p class="muted small">Частые продукты ищутся по-русски и на иврите; остальное — база USDA, по-английски («chicken», «rice»).</p>
 			{:else if !searching}
-				<p class="muted center">Ничего не нашлось. Попробуйте другое слово, по-английски, или добавьте свой продукт.</p>
+				<p class="muted center">Ничего не нашлось. Сфотографируйте этикетку или добавьте продукт сами — он останется в «Мои».</p>
+				<div class="more first">
+					<button onclick={() => camera?.click()}><Camera size={18} />Этикетка</button>
+					<button onclick={() => newFood()}><PackagePlus size={18} /><span>«<bdi>{q.trim()}</bdi>» вручную</span></button>
+				</div>
 			{/if}
 		{:else}
 			<div class="seg" role="tablist" aria-label="Список">
@@ -206,7 +230,7 @@
 						{#each recent as r (r.ref + r.name)}
 							<li class="frow">
 								<button class="pick" onclick={() => open(r.ref, r.amount, r.portion)}>
-									<span class="fn">{r.name}</span>
+									<span class="fn" dir="auto">{r.name}</span>
 									<small>{amountText(r.amount, r.portion, r.grams)} · {fmt(r.kcal)} ккал</small>
 								</button>
 								<button class="add" onclick={() => addRecent(r)} aria-label="Добавить как в прошлый раз: {r.name}" title="Как в прошлый раз"><Plus size={20} /></button>
@@ -222,7 +246,7 @@
 						{#each custom as f (f.ref)}{@render row(f)}{/each}
 					</ul>
 				{:else}
-					<p class="muted center">Свои продукты — с этикетки: калории, белки, жиры, углеводы и соль на 100 г.</p>
+					<p class="muted center">Свои продукты — с этикетки: сфотографируйте её или введите калории, белки, жиры, углеводы и соль на 100 г.</p>
 				{/if}
 			{:else}
 				{#each groups as [g, foods] (g)}
@@ -236,7 +260,8 @@
 
 		<div class="more">
 			<button onclick={() => (view = 'quick')}><Flame size={18} />Калории</button>
-			<button onclick={() => ((editCustom = null), (view = 'custom'))}><PackagePlus size={18} />Новый продукт</button>
+			<button onclick={() => camera?.click()}><Camera size={18} />Этикетка</button>
+			<button onclick={() => newFood()}><PackagePlus size={18} />Вручную</button>
 		</div>
 	{/if}
 </Sheet>
@@ -377,6 +402,23 @@
 		display: flex;
 		gap: 8px;
 		margin: 16px 0 4px;
+	}
+	.more.first {
+		margin-top: 0;
+	}
+	.file {
+		display: none;
+	}
+	.cam {
+		display: grid;
+		place-items: center;
+		width: 40px;
+		height: 40px;
+		margin-right: -8px;
+		border: none;
+		background: none;
+		color: var(--text);
+		cursor: pointer;
 	}
 	.more button {
 		flex: 1;

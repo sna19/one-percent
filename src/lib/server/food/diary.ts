@@ -26,7 +26,7 @@ import {
 import type { Db } from '../db.js';
 import { bodyWeights, customFoods, foodLog, foodProfile } from '../schema.js';
 import { InputError } from '../settings.js';
-import { catalogFood, everyday, searchCatalog } from './catalog.js';
+import { catalogFood, everyday, norm, searchCatalog } from './catalog.js';
 
 const nutrientsOf = (r: Record<string, unknown>): Nutrients => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (r[k] as number | null) ?? null])) as Nutrients;
 
@@ -48,12 +48,12 @@ export function foodOf(db: Db, ref: string): FoodView | null {
 		return r ? customView(r) : null;
 	}
 	const f = catalogFood(ref);
-	return f ? { ref: f.ref, name: f.name, sub: f.everyday ? f.en : null, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.everyday ? 'everyday' : 'usda' } : null;
+	return f ? { ref: f.ref, name: f.name, sub: f.everyday ? f.he : null, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.everyday ? 'everyday' : 'usda' } : null;
 }
 
 /** the owner's foods first (by name), then the catalog */
 export function searchFoods(db: Db, q: string): FoodView[] {
-	const words = q.toLowerCase().replace(/ё/g, 'е').split(/\s+/).filter(Boolean);
+	const words = norm(q).split(' ').filter(Boolean);
 	if (!words.length) return [];
 	const own = db
 		.select()
@@ -61,7 +61,7 @@ export function searchFoods(db: Db, q: string): FoodView[] {
 		.where(isNull(customFoods.archivedAt))
 		.all()
 		.filter((r) => {
-			const hay = `${r.name} ${r.brand ?? ''} ${r.barcode ?? ''}`.toLowerCase().replace(/ё/g, 'е');
+			const hay = norm(`${r.name} ${r.brand ?? ''} ${r.barcode ?? ''}`);
 			return words.every((w) => hay.includes(w));
 		})
 		.map(customView);

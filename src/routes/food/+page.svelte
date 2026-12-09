@@ -208,7 +208,7 @@
 						{#each list as e (e.id)}
 							<li>
 								<button class="erow" onclick={() => (editing = e)}>
-									<span class="en">{e.name}</span>
+									<span class="en" dir="auto">{e.name}</span>
 									<span class="ek num">{fmt(e.kcal)}</span>
 									<small class="num">{[e.ref === 'quick' ? 'без продукта' : amountText(e.amount, e.portion, e.grams), saltText(e.na)].filter(Boolean).join(' · ')}</small>
 								</button>

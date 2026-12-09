@@ -57,7 +57,7 @@
 	{:else}
 		<div class="quick">
 			<div class="head">
-				<b>{entry.name}</b>
+				<b dir="auto">{entry.name}</b>
 				<button class="icon" onclick={async () => (error = await del())} aria-label="Удалить запись" title="Удалить"><Trash2 size={20} /></button>
 			</div>
 			<label class="big"><span>Калории</span><input inputmode="numeric" bind:value={kcal} /><span>ккал</span></label>

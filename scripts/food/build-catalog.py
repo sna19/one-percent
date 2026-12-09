@@ -3,7 +3,8 @@
 Builds the food catalog of «Питание» from USDA FoodData Central SR Legacy (public domain, CC0):
   python3 scripts/food/build-catalog.py <unzipped FoodData_Central_sr_legacy_food_csv_2018-04 dir>
 Writes src/lib/server/food/usda.json (every food: per 100 g nutrients and portions) and src/lib/server/food/ru.json
-(the everyday foods with Russian names from scripts/food/catalog-ru.txt, each tied to a USDA food).
+(the everyday foods with Russian names from scripts/food/catalog-ru.txt, each tied to a USDA food, with their Hebrew
+names from scripts/food/catalog-he.txt).
 Download: https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip
 """
 import csv, json, os, sys
@@ -33,6 +34,11 @@ def main(src, root):
     out = os.path.join(root, 'src', 'lib', 'server', 'food')
     json.dump({'keys': [k for _, k in KEYS], 'foods': list(foods.values())}, open(os.path.join(out, 'usda.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
     by_desc = {f[1].lower(): f for f in foods.values()}
+    he = {}
+    for line in open(os.path.join(root, 'scripts', 'food', 'catalog-he.txt'), encoding='utf-8'):
+        if line.strip() and not line.startswith('#'):
+            ru_name, names = line.split('|')
+            he[ru_name.strip()] = [x.strip() for x in names.split(',') if x.strip()]
     ru, miss = [], []
     for line in open(os.path.join(root, 'scripts', 'food', 'catalog-ru.txt'), encoding='utf-8'):
         if not line.strip() or line.startswith('#'):
@@ -44,10 +50,10 @@ def main(src, root):
         if not hit:
             miss.append(name)
             continue
-        ru.append({'g': g, 'name': name, 'al': [a.strip() for a in al.split(',') if a.strip()], 'fdc': hit[0],
+        ru.append({'g': g, 'name': name, 'al': [a.strip() for a in al.split(',') if a.strip()], 'he': he.pop(name, []), 'fdc': hit[0],
                    'por': [[p.split('=')[0], float(p.split('=')[1])] for p in por.split(';') if p]})
     json.dump(ru, open(os.path.join(out, 'ru.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
-    print(f'usda {len(foods)}, ru {len(ru)}, missing {miss}')
+    print(f'usda {len(foods)}, ru {len(ru)}, missing {miss}, without Hebrew {[r["name"] for r in ru if not r["he"]]}, Hebrew of no food {list(he)}')
 
 if __name__ == '__main__':
     main(sys.argv[1], os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
