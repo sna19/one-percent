@@ -3,7 +3,7 @@ import { asc, eq, max } from 'drizzle-orm';
 import { paletteKeys } from '../palette.js';
 import { isEmptyNote, isNoteDoc, NOTE_MAX, sanitizeLinks } from '../note.js';
 import type { Db } from './db.js';
-import { categories, formats, goals, planTemplates, practices } from './schema.js';
+import { categories, formats, goals, planTemplates, practices, skillTabs } from './schema.js';
 import { getPlanLimit, setPlanLimit } from './plan.js';
 
 export class InputError extends Error {}
@@ -125,6 +125,13 @@ export function savePractice(db: Db, f: FormData) {
 		normDose: num(f, 'normDose')
 	};
 	if (values.minDose > values.normDose) throw new InputError('Минимум не может быть больше нормы');
+	// 9.12.2026: a counter — a tap adds this much; sent only by the practice's screen, so other forms keep it
+	if (f.has('tapStep')) {
+		const raw = String(f.get('tapStep') ?? '').trim().replace(',', '.');
+		const step = raw ? Number(raw) : null;
+		if (step !== null && !(step > 0 && step <= 1000)) throw new InputError('Шаг касания — число больше нуля');
+		Object.assign(values, { tapStep: step });
+	}
 	const pid = id(f);
 	if (pid) db.update(practices).set(values).where(eq(practices.id, pid)).run();
 	else {
@@ -196,13 +203,14 @@ export function moveItem(db: Db, f: FormData) {
 	});
 }
 
-type Ordered = typeof practices | typeof goals | typeof categories | typeof formats | typeof planTemplates;
+type Ordered = typeof practices | typeof goals | typeof categories | typeof formats | typeof planTemplates | typeof skillTabs;
 const orderedTables: Record<string, Ordered> = {
 	practice: practices,
 	goal: goals,
 	category: categories,
 	format: formats,
-	template: planTemplates
+	template: planTemplates,
+	skillTab: skillTabs
 };
 
 export function nextOrder(db: Db, t: Ordered): number {

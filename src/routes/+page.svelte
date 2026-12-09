@@ -14,7 +14,9 @@
 		type Lens
 	} from '#lib/groups.js';
 	import { cacheWeek, cachedWeek, enqueue, enqueueDayNote, enqueueNote, flush, pending, pendingDayNotes, pendingNotes } from '#lib/store.js';
-	import { dayTitle, doseHint, mergeOrder, moveTo, todayLists } from '#lib/today.js';
+	import { dayTitle, doseHint, mergeOrder, moveTo, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from '#lib/today.js';
+	import SkillTabsSheet from '#lib/SkillTabsSheet.svelte';
+	import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 	import { crossfade } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
 	import NoteSheet from '#lib/NoteSheet.svelte';
@@ -194,8 +196,6 @@
 	);
 	const day = $derived(todayLists(practices, viewDay, isPlanned, amountOf, pausedOf));
 	// #12: «Сделать что-то ещё» — recommended first as their own list, the rest as the settings tree
-	const recommended = $derived(day.other.filter((p) => p.recommended));
-	const otherTree = $derived(treeOfPractices(day.other.filter((p) => !p.recommended)));
 	function dayName(d: string) {
 		if (d === today) return 'Сегодня';
 		if (d === addDays(today, 1)) return 'Завтра';
@@ -310,8 +310,37 @@
 		return rows;
 	});
 	const deedsDone = $derived([...doneDeedsToday.map((st) => ({ id: `s${st.id}`, title: st.title, where: st.goalTitle })), ...day.done.filter((d) => isArea(d.p)).map((d) => ({ id: `p${d.p.id}`, title: d.p.title, where: d.p.goalTitle }))]);
-	const skillsTodo = $derived(day.todo.filter((p) => !isArea(p)));
-	const skillsDone = $derived(day.done.filter((d) => !isArea(d.p)));
+	// 9.12.2026: tabs of «Навыки» — groups of goals; the screen opens on the first (main) one, within a visit it stays
+	const tabList = $derived(week?.tabs ?? []);
+	const tabIds = $derived(new Set(tabList.map((t) => t.id)));
+	const strip = $derived(skillTabStrip(tabList, practices));
+	let pickedTab = $state<number | null>(null);
+	onMount(() => {
+		const v = sessionStorage.getItem('skills-tab');
+		if (v !== null) pickedTab = Number(v);
+	});
+	const activeTab = $derived(strip.some((t) => t.id === pickedTab) ? pickedTab : (strip[0]?.id ?? null));
+	function pickTab(id: number) {
+		pickedTab = id;
+		expanded = null;
+		try {
+			sessionStorage.setItem('skills-tab', String(id));
+		} catch {
+			/* private mode */
+		}
+	}
+	/** a practice is on the screen when there are no tabs or it is in the open one */
+	const inTab = (p: PracticeView) => activeTab === null || tabOf(p, tabIds) === activeTab;
+	/** what is left to do today in a tab — the number on it, so the other tabs are not forgotten */
+	const leftIn = (id: number) => day.todo.filter((p) => !isArea(p) && tabOf(p, tabIds) === id).length;
+	const skillsHere = $derived(day.todo.some((p) => !isArea(p) && inTab(p)) || day.done.some((d) => !isArea(d.p) && inTab(d.p)));
+	let tabsEditing = $state(false);
+	const skillsTodo = $derived(day.todo.filter((p) => !isArea(p) && inTab(p)));
+	const skillsDone = $derived(day.done.filter((d) => !isArea(d.p) && inTab(d.p)));
+	/** «Сделать что-то ещё» of the open tab */
+	const otherHere = $derived(day.other.filter(inTab));
+	const recommended = $derived(otherHere.filter((p) => p.recommended));
+	const otherTree = $derived(treeOfPractices(otherHere.filter((p) => !p.recommended)));
 	const skillsPlanned = $derived(skillsTodo.length + skillsDone.filter((d) => !d.bonus).length);
 	/** the skills of the day for the drawn views: in the day's order, marked ones stay where they are */
 	const skillItems = $derived.by((): SkillItem[] => {
@@ -327,12 +356,13 @@
 					bonus,
 					auto,
 					level: levelOf(depth(a, p)),
-					caption: auto ? `${st.checked} из ${st.total}` : a && !counts(a, p) ? `${a} из ${p.normDose} ${p.unit}` : a ? `${a} ${p.unit}` : volCaption(p) || doseHint(p),
+					progress: p.tapStep ? Math.min(1, (a ?? 0) / p.normDose) : undefined,
+					caption: auto ? `${st.checked} из ${st.total}` : p.tapStep ? `${a ?? 0} из ${p.normDose} ${p.unit}` : a && !counts(a, p) ? `${a} из ${p.normDose} ${p.unit}` : a ? `${a} ${p.unit}` : volCaption(p) || doseHint(p),
 					week: days.map((d) => ({ date: d, level: levelOf(depth(amountOf(p.id, d), p)), planned: isPlanned(p.id, d) }))
 				};
 			});
 	});
-	const skinMark = (p: PracticeView) => mark(p, viewDay, counts(amountOf(p.id, viewDay), p) ? 0 : p.normDose);
+	const skinMark = (p: PracticeView) => mark(p, viewDay, tapAmount(p, amountOf(p.id, viewDay)));
 	/** a drawn view's name opens the skill's card in a sheet — the same card, open */
 	let cardSheet = $state<number | null>(null);
 	const cardSheetItem = $derived(cardSheet === null ? undefined : skillItems.find((x) => x.p.id === cardSheet));
@@ -896,7 +926,9 @@
 				{ label: 'Изменить план', icon: Pencil, href: `/plan?start=${start}&from=today` },
 				{ label: 'Все практики', icon: LayoutGrid, href: '/?tab=all&from=today' },
 				// 8.12.2026: garden, rings, sky, the week's rhythm, cards — or a different one every day
-				{ label: 'Вид навыков', icon: Palette, onclick: () => (skinPicking = true) }
+				{ label: 'Вид навыков', icon: Palette, onclick: () => (skinPicking = true) },
+				// 9.12.2026: tabs — groups of goals
+				{ label: 'Вкладки навыков', icon: PanelsTopLeft, onclick: () => (tabsEditing = true) }
 			]}
 		>
 			{#snippet actions()}
@@ -1173,6 +1205,16 @@
 		</div>
 	</div>
 {/if}
+{#if tabsEditing && week}
+	<SkillTabsSheet
+		tabs={tabList}
+		goals={[...(week.goals ?? [])]
+			.sort((a, b) => a.categoryOrder - b.categoryOrder || a.categoryId - b.categoryId || a.sortOrder - b.sortOrder || a.id - b.id)
+			.map((g) => ({ id: g.id, title: g.title, color: g.color, tabId: g.tabId ?? null }))}
+		onclose={() => (tabsEditing = false)}
+		onchanged={() => load()}
+	/>
+{/if}
 {#if skinPicking}
 	<SkinPicker
 		value={skinSetting}
@@ -1185,6 +1227,20 @@
 {/if}
 
 {#snippet todayScreen()}
+	{#if strip.length}
+		<!-- 9.12.2026: tabs of «Навыки» — groups of goals; the number is what is left to do today in the tab -->
+		<div class="skill-tabs">
+			<div class="st-row" role="tablist" aria-label="Вкладки навыков">
+				{#each strip as t (t.id)}
+					{@const left = leftIn(t.id)}
+					<button role="tab" aria-selected={t.id === activeTab} class:on={t.id === activeTab} onclick={() => pickTab(t.id)}
+						>{t.name}{#if left}<span class="st-n" aria-label="осталось {left}">{left}</span>{/if}</button
+					>
+				{/each}
+			</div>
+			<button class="st-edit" aria-label="Настроить вкладки" title="Вкладки" onclick={() => (tabsEditing = true)}><PanelsTopLeft size={20} /></button>
+		</div>
+	{/if}
 	{#if viewDay === today && dueCheck}
 		<!-- Spec 009 E: one milestone at a time whose date has come -->
 		{#key dueCheck.id}
@@ -1236,15 +1292,19 @@
 		{/if}
 	{/if}
 
-	{#if isFutureDay && day.other.length}
+	{#if strip.length && day.planned && !skillsHere}
+		<p class="empty-day">Во вкладке «{strip.find((t) => t.id === activeTab)?.name}» на {viewDay === today ? 'сегодня' : 'этот день'} ничего не запланировано</p>
+	{/if}
+
+	{#if isFutureDay && otherHere.length}
 		<details class="more" open={!day.planned}>
 			<summary>Добавить в план этого дня <span class="count">{day.other.length}</span></summary>
 			<!-- #25: the same navigator, «pick one»: a tap plans the practice on this day -->
-			<PracticeTree tree={treeOfPractices(day.other)} storageKey="today-add-tree" mode="one" search={day.other.length > 6} onPick={(p) => setPlanned(p, true)} />
+			<PracticeTree tree={treeOfPractices(otherHere)} storageKey="today-add-tree" mode="one" search={otherHere.length > 6} onPick={(p) => setPlanned(p, true)} />
 		</details>
-	{:else if day.other.length}
-		<details class="more" open={moreOpen || !day.planned} ontoggle={(e) => (moreOpen = (e.currentTarget as HTMLDetailsElement).open)}>
-			<summary>Сделать что-то ещё <span class="count">{otherCount(day.other)}</span></summary>
+	{:else if otherHere.length}
+		<details class="more" open={moreOpen || !skillsHere} ontoggle={(e) => (moreOpen = (e.currentTarget as HTMLDetailsElement).open)}>
+			<summary>Сделать что-то ещё <span class="count">{otherCount(otherHere)}</span></summary>
 			<!-- #12: recommended on top as a flat list (they can be reordered); the rest as the settings tree -->
 			{#if recommended.length}
 				<h3 class="sub-title">Рекомендованные</h3>
@@ -1261,7 +1321,7 @@
 					<PracticeTree
 						tree={otherTree}
 						storageKey="today-tree-collapsed"
-						search={day.other.length > 6}
+						search={otherHere.length > 6}
 						chips={[
 							{ key: 'week', label: 'В плане недели', keep: (p) => days.some((d) => isPlanned(p.id, d)) },
 							...(week?.plan?.focus?.length ? [{ key: 'focus', label: 'В фокусе', keep: (p: PracticeView) => !!week?.plan?.focus?.includes(p.goalId) }] : [])
@@ -1440,10 +1500,10 @@
 					class="cube"
 					disabled={isFutureDay}
 					aria-pressed={counts(a, p)}
-					aria-label="{p.title}: {counts(a, p) ? 'снять отметку' : 'отметить норму'}"
+					aria-label="{p.title}: {p.tapStep ? `ещё ${p.tapStep} ${p.unit}, сейчас ${a ?? 0}` : counts(a, p) ? 'снять отметку' : 'отметить норму'}"
 					onclick={(e) => {
 						e.stopPropagation();
-						mark(p, viewDay, counts(a, p) ? 0 : p.normDose);
+						mark(p, viewDay, tapAmount(p, a));
 					}}
 					><svg viewBox="0 0 28 28" aria-hidden="true"
 						><rect class="cube-frame" x="2" y="2" width="24" height="24" rx="6" /><rect
@@ -1461,10 +1521,10 @@
 					class="box box-btn"
 					disabled={isFutureDay}
 					aria-pressed={counts(a, p)}
-					aria-label="{p.title}: {counts(a, p) ? 'снять отметку' : 'отметить норму'}"
+					aria-label="{p.title}: {p.tapStep ? `ещё ${p.tapStep} ${p.unit}, сейчас ${a ?? 0}` : counts(a, p) ? 'снять отметку' : 'отметить норму'}"
 					onclick={(e) => {
 						e.stopPropagation();
-						mark(p, viewDay, counts(a, p) ? 0 : p.normDose);
+						mark(p, viewDay, tapAmount(p, a));
 					}}>{#if counts(a, p)}<svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.6 9.6 3.4" /></svg>{/if}</button
 				>
 			{/if}
@@ -2583,6 +2643,65 @@
 	}
 	.actions .star:not(.on) {
 		color: var(--fg);
+	}
+	/* 9.12.2026: the tabs of «Навыки» — a row that scrolls sideways, the open one filled */
+	.skill-tabs {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		margin: 2px 0 10px;
+	}
+	.st-row {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		gap: 6px;
+		overflow-x: auto;
+		scrollbar-width: none;
+		padding-block: 2px;
+	}
+	.st-row::-webkit-scrollbar {
+		display: none;
+	}
+	.st-row button {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 40px;
+		padding: 0 14px;
+		border: 1px solid var(--line);
+		border-radius: 20px;
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		font-size: 15px;
+		white-space: nowrap;
+	}
+	.st-row button.on {
+		background: var(--text);
+		border-color: var(--text);
+		color: var(--bg);
+		font-weight: 600;
+	}
+	.st-n {
+		min-width: 20px;
+		padding: 0 6px;
+		border-radius: 10px;
+		background: color-mix(in srgb, currentColor 14%, transparent);
+		font-size: 13px;
+		line-height: 20px;
+		text-align: center;
+	}
+	.st-edit {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 44px;
+		height: 44px;
+		border: 0;
+		background: none;
+		color: var(--muted);
 	}
 	/* #12: the sections of «Сделать что-то ещё» */
 	.sub-title {

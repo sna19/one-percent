@@ -22,6 +22,7 @@
 	import Flag from '@lucide/svelte/icons/flag';
 	import CalendarArrowRight from '@lucide/svelte/icons/calendar-arrow-right';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 	import BadgeCheck from '@lucide/svelte/icons/badge-check';
 	import Stethoscope from '@lucide/svelte/icons/stethoscope';
 	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
@@ -59,6 +60,7 @@
 		flag: Flag,
 		when: CalendarArrowRight,
 		sliders: SlidersHorizontal,
+		tabs: PanelsTopLeft,
 		'badge-check': BadgeCheck,
 		stethoscope: Stethoscope,
 		'heart-pulse': HeartPulse,

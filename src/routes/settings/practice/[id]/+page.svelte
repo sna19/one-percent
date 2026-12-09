@@ -68,6 +68,9 @@
 	let unit = $state(p0.unit);
 	let minDose = $state(String(p0.minDose));
 	let normDose = $state(String(p0.normDose));
+	// 9.12.2026: a counter (water): a tap adds the step instead of setting the norm
+	let counter = $state(!!p0.tapStep);
+	let tapStep = $state(String(p0.tapStep ?? 1));
 	let days = $state<number[]>(parseDays(p0.defaultDays));
 	let showNoteFull = $state(p0.showNoteFull);
 	let checklistMarks = $state(p0.checklistMarks);
@@ -85,6 +88,7 @@
 			unit,
 			minDose,
 			normDose,
+			tapStep: counter ? tapStep.trim() || '1' : '',
 			defaultDays: days,
 			showNoteFull,
 			checklistMarks,
@@ -190,6 +194,16 @@
 			<label>Минимум <input bind:value={minDose} inputmode="decimal" oninput={changed} /></label>
 			<label>Норма <input bind:value={normDose} inputmode="decimal" oninput={changed} /></label>
 		</div>
+		<label class="tap-step"
+			><input
+				type="checkbox"
+				bind:checked={counter}
+				onchange={changed}
+			/> Счётчик: касание добавляет</label
+		>
+		{#if counter}
+			<label class="tap-step">По <input class="step" bind:value={tapStep} inputmode="decimal" oninput={changed} /> {unit} за касание — как стакан воды</label>
+		{/if}
 	</div>
 
 	<!-- #24: a finite practice (a book): the whole volume and where you are now -->
@@ -423,6 +437,19 @@
 		color: var(--text);
 		width: 100%;
 		box-sizing: border-box;
+	}
+	.tap-step {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 12px;
+	}
+	.tap-step input[type='checkbox'] {
+		width: 22px;
+		height: 22px;
+	}
+	.tap-step .step {
+		width: 64px;
 	}
 	.three {
 		display: grid;

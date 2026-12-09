@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { colorOf } from '../palette.js';
-	import { press, type Level, type SkillItem } from './skins.js';
+	import { press, type Level, type SkillItem, tapLabel } from './skins.js';
 	import type { PracticeView } from '../types.js';
 
 	/**
@@ -45,7 +45,7 @@
 							<button
 								class="dot big"
 								class:planned={w.planned}
-								aria-label="{it.p.title}: {it.auto ? 'по чеклисту — открыть' : w.level ? 'снять отметку' : 'отметить норму'}"
+								aria-label={tapLabel(it, w.level)}
 								aria-pressed={w.level > 0}
 								use:press={{ tap: () => (it.auto || disabled ? onopen(it.p) : onmark(it.p)), hold: () => onhold(it.p) }}
 								><svg viewBox="0 0 30 30" aria-hidden="true"><circle class="rim" cx="15" cy="15" r="12" />{@render inner(15, 12, fill(w.level))}{#if w.level === 3}<circle class="plus" cx="15" cy="15" r="14.5" />{/if}</svg></button

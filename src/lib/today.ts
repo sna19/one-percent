@@ -89,3 +89,27 @@ export function moveTo(ids: number[], id: number, to: number): number[] {
 	rest.splice(Math.max(0, Math.min(to, rest.length)), 0, id);
 	return rest;
 }
+
+/**
+ * 9.12.2026: what a tap on a skill makes the day's amount. A counter (water) adds its step — a glass a tap, past
+ * the norm too; any other skill toggles: nothing → the norm, counted → nothing.
+ */
+export function tapAmount(p: Pick<PracticeView, 'minDose' | 'normDose' | 'tapStep'>, a: number | undefined | null): number {
+	if (p.tapStep) return Math.round(((a ?? 0) + p.tapStep) * 100) / 100;
+	return counts(a ?? undefined, p) ? 0 : p.normDose;
+}
+
+/** 9.12.2026: the tab «Остальное» — goals in no tab (or in one that is gone). */
+export const REST_TAB = 0;
+
+/** The tab a practice is shown in on «Навыки». */
+export function tabOf(p: Pick<PracticeView, 'goalTabId'>, tabIds: Set<number>): number {
+	return p.goalTabId != null && tabIds.has(p.goalTabId) ? p.goalTabId : REST_TAB;
+}
+
+/** The tabs of the strip: the owner's in their order, then «Остальное» — only when some practice is left there. */
+export function skillTabStrip(tabs: { id: number; name: string }[], practices: Pick<PracticeView, 'goalTabId'>[]): { id: number; name: string }[] {
+	if (!tabs.length) return [];
+	const ids = new Set(tabs.map((t) => t.id));
+	return practices.some((p) => tabOf(p, ids) === REST_TAB) ? [...tabs, { id: REST_TAB, name: 'Остальное' }] : tabs;
+}

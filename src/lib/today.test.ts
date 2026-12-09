@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayTitle, doseHint, todayLists } from './today.js';
+import { dayTitle, doseHint, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from './today.js';
 import type { PracticeView } from './types.js';
 
 const P = (o: Partial<PracticeView> & { id: number; goalId: number }): PracticeView => ({
@@ -101,5 +101,31 @@ describe('reorder', async () => {
 		const p3 = practices.map((p) => (p.id === 3 ? { ...p, lastDone: '2026-11-06' } : p)); // N=2
 		expect(todayLists(p3, T, isPlanned, amountOf).top).toBe('goal2');
 		expect(todayLists(p3, T, isPlanned, amountOf, (g) => paused.get(g)).top).toBe('goal3');
+	});
+});
+
+describe('9.12.2026: tabs of «Навыки» and a counter', () => {
+	it('a tap: a counter adds a glass, past the norm too; any other skill toggles the norm', () => {
+		const water = { minDose: 5, normDose: 10, tapStep: 1 };
+		expect(tapAmount(water, undefined)).toBe(1);
+		expect(tapAmount(water, 4)).toBe(5);
+		expect(tapAmount(water, 10)).toBe(11);
+		const read = { minDose: 1, normDose: 3, tapStep: null };
+		expect(tapAmount(read, undefined)).toBe(3);
+		expect(tapAmount(read, 0.5)).toBe(3);
+		expect(tapAmount(read, 1)).toBe(0);
+	});
+
+	it('the strip: the owner\'s tabs, «Остальное» only when a goal is in no tab or in a gone one', () => {
+		const tabs = [
+			{ id: 1, name: 'Жизненно важные' },
+			{ id: 2, name: 'Работа' }
+		];
+		const ids = new Set(tabs.map((t) => t.id));
+		expect(skillTabStrip(tabs, [{ goalTabId: 1 }, { goalTabId: 2 }]).map((t) => t.id)).toEqual([1, 2]);
+		expect(skillTabStrip(tabs, [{ goalTabId: 1 }, { goalTabId: null }]).map((t) => t.name)).toEqual(['Жизненно важные', 'Работа', 'Остальное']);
+		expect(tabOf({ goalTabId: 9 }, ids)).toBe(REST_TAB);
+		expect(tabOf({ goalTabId: 2 }, ids)).toBe(2);
+		expect(skillTabStrip([], [{ goalTabId: null }])).toEqual([]);
 	});
 });

@@ -44,6 +44,8 @@ export interface SkillItem {
 	auto: boolean;
 	/** «15 мин», «5 из 15 мин», «мин 5 · норма 15 мин» */
 	caption: string;
+	/** 9.12.2026: a counter (water) — the share of the norm, so every glass shows; others go by the level */
+	progress?: number;
 	/** the week, Sunday first: the level and whether it was planned */
 	week: { date: DateStr; level: Level; planned: boolean }[];
 }
@@ -102,4 +104,11 @@ export function press(node: Element, opts: { tap: () => void; hold?: () => void 
 			node.removeEventListener('contextmenu', menu);
 		}
 	};
+}
+
+/** 9.12.2026: what a tap does, for the screen reader — a counter adds, any other skill toggles the norm */
+export function tapLabel(it: Pick<SkillItem, 'p' | 'auto'>, level: Level): string {
+	if (it.auto) return `${it.p.title}: по чеклисту — открыть`;
+	if (it.p.tapStep) return `${it.p.title}: ещё ${it.p.tapStep} ${it.p.unit}`;
+	return `${it.p.title}: ${level ? 'снять отметку' : 'отметить норму'}`;
 }

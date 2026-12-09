@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
 const createdAt = () =>
 	text('created_at')
@@ -34,8 +34,18 @@ export const goals = sqliteTable('goals', {
 	 * Машина, Семья): its practices and one-off deeds are everyday business, no milestones, no focus.
 	 */
 	kind: text('kind', { enum: ['growth', 'area'] }).notNull().default('growth'),
+	/** 9.12.2026: the tab of «Навыки» the goal's skills are on; null — «Остальное» */
+	skillTabId: integer('skill_tab_id').references((): AnySQLiteColumn => skillTabs.id),
 	sortOrder: integer('sort_order').notNull().default(0),
 	archivedAt: text('archived_at'),
+	createdAt: createdAt()
+});
+
+/** 9.12.2026 — the tabs of «Навыки»: groups of goals, the first is the main one; ordered by dragging. */
+export const skillTabs = sqliteTable('skill_tabs', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	name: text('name').notNull(),
+	sortOrder: integer('sort_order').notNull().default(0),
 	createdAt: createdAt()
 });
 
@@ -85,6 +95,8 @@ export const practices = sqliteTable('practices', {
 	volumeSince: text('volume_since'),
 	/** the day the volume was gone through; the card then offers «Следующая книга» or «Закончить практику» */
 	volumeDoneOn: text('volume_done_on'),
+	/** 9.12.2026: a counter (water — a glass a tap): a tap adds this much instead of setting the norm; null — as usual */
+	tapStep: real('tap_step'),
 	archivedAt: text('archived_at'),
 	createdAt: createdAt()
 });

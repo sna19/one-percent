@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { colorOf } from '../palette.js';
-	import { hash, press, type SkillItem } from './skins.js';
+	import { hash, press, type SkillItem, tapLabel } from './skins.js';
 	import type { PracticeView } from '../types.js';
 
 	/**
@@ -60,7 +60,7 @@
 			<div class="star lv{it.level}" style:left="{at.x}px" style:top="{at.y}px" style:--c={c.dark}>
 				<button
 					class="hit"
-					aria-label="{it.p.title}: {it.auto ? 'по чеклисту — открыть' : it.level ? 'снять отметку' : 'отметить норму'}"
+					aria-label={tapLabel(it, it.level)}
 					aria-pressed={it.level > 0}
 					use:press={{ tap: () => (it.auto || disabled ? onopen(it.p) : onmark(it.p)), hold: () => onhold(it.p) }}
 				>

@@ -33,6 +33,10 @@ export interface PracticeView {
 	recommended: boolean;
 	/** #27: its note links are on the «Ссылки» tab */
 	inLinks?: boolean;
+	/** 9.12.2026: the goal's tab of «Навыки»; null — «Остальное» */
+	goalTabId?: number | null;
+	/** 9.12.2026: a counter — a tap adds this much (a glass of water); null — a tap sets the norm */
+	tapStep?: number | null;
 	/** Usual weekdays for planning, 0 (Sun) … 6 (Sat). */
 	defaultDays: number[];
 	createdOn: DateStr;
@@ -79,5 +83,13 @@ export interface WeekData {
 	/** #28: open steps of active goals */
 	steps?: import('./steps.js').StepView[];
 	/** #30: live goals and spheres with their categories */
-	goals?: { id: number; title: string; kind: string; categoryId: number; sortOrder: number; categoryName: string; color: string; categoryOrder: number }[];
+	goals?: { id: number; title: string; kind: string; categoryId: number; sortOrder: number; categoryName: string; color: string; categoryOrder: number; tabId?: number | null }[];
+	/** 9.12.2026: the tabs of «Навыки», the main one first */
+	tabs?: SkillTab[];
+}
+
+/** 9.12.2026 — a tab of «Навыки»: a group of goals. */
+export interface SkillTab {
+	id: number;
+	name: string;
 }

@@ -7,6 +7,7 @@ import { openMilestones } from './milestones.js';
 import { reviewPending } from './review.js';
 import { volumes } from './volume.js';
 import { openSteps } from './steps.js';
+import { listSkillTabs } from './skillTabs.js';
 import { categories, entries, formats, goals, planItems, practices, weekPlans } from './schema.js';
 
 export function loadWeek(db: Db, start: DateStr, today: DateStr): WeekData {
@@ -21,6 +22,7 @@ export function loadWeek(db: Db, start: DateStr, today: DateStr): WeekData {
 			goalId: goals.id,
 			goalTitle: goals.title,
 			goalKind: goals.kind,
+			goalTabId: goals.skillTabId,
 			goalOrder: goals.sortOrder,
 			goalImageKind: goals.imageKind,
 			goalImageValue: goals.imageValue,
@@ -37,6 +39,7 @@ export function loadWeek(db: Db, start: DateStr, today: DateStr): WeekData {
 			checklistMarks: practices.checklistMarks,
 			recommended: practices.recommended,
 			inLinks: practices.inLinks,
+			tapStep: practices.tapStep,
 			createdOn: sql<string>`substr(${practices.createdAt}, 1, 10)`
 		})
 		.from(practices)
@@ -98,6 +101,7 @@ export function loadWeek(db: Db, start: DateStr, today: DateStr): WeekData {
 				kind: goals.kind,
 				categoryId: goals.categoryId,
 				sortOrder: goals.sortOrder,
+				tabId: goals.skillTabId,
 				categoryName: categories.name,
 				color: categories.color,
 				categoryOrder: categories.sortOrder
@@ -105,7 +109,8 @@ export function loadWeek(db: Db, start: DateStr, today: DateStr): WeekData {
 			.from(goals)
 			.innerJoin(categories, eq(categories.id, goals.categoryId))
 			.where(and(isNull(goals.archivedAt), isNull(categories.archivedAt)))
-			.all()
+			.all(),
+		tabs: listSkillTabs(db)
 	};
 }
 

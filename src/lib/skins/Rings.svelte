@@ -1,7 +1,7 @@
 <script lang="ts">
 	import GoalImage from '../GoalImage.svelte';
 	import { colorOf } from '../palette.js';
-	import { press, type SkillItem } from './skins.js';
+	import { press, type SkillItem, tapLabel } from './skins.js';
 	import type { PracticeView } from '../types.js';
 
 	/**
@@ -39,13 +39,13 @@
 		<li style="--c-light:{c.light};--c-dark:{c.dark}" class:full={it.level >= 2}>
 			<button
 				class="ring"
-				aria-label="{it.p.title}: {it.auto ? 'по чеклисту — открыть' : it.level ? 'снять отметку' : 'отметить норму'}"
+				aria-label={tapLabel(it, it.level)}
 				aria-pressed={it.level > 0}
 				use:press={{ tap: () => (it.auto || disabled ? onopen(it.p) : onmark(it.p)), hold: () => onhold(it.p) }}
 			>
 				<svg viewBox="0 0 88 88" aria-hidden="true">
 					<circle class="track" cx="44" cy="44" r={R} />
-					<circle class="fill" cx="44" cy="44" r={R} style:stroke-dasharray={L} style:stroke-dashoffset={L * (1 - share(it.level))} />
+					<circle class="fill" cx="44" cy="44" r={R} style:stroke-dasharray={L} style:stroke-dashoffset={L * (1 - (it.progress ?? share(it.level)))} />
 					{#if it.level === 3}<circle class="over" cx="44" cy="44" r="42" />{/if}
 				</svg>
 				<span class="mid"><GoalImage kind={it.p.goalImageKind ?? 'text'} value={it.p.goalImageValue ?? ''} color={it.p.color} title={it.p.goalTitle} size={34} soft={it.level < 2} /></span>

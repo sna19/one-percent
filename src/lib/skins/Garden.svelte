@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { colorOf } from '../palette.js';
-	import { press, type SkillItem } from './skins.js';
+	import { press, type SkillItem, tapLabel } from './skins.js';
 	import type { PracticeView } from '../types.js';
 
 	/**
@@ -25,7 +25,7 @@
 		<li class="bed lv{it.level}" style="--c-light:{c.light};--c-dark:{c.dark}">
 			<button
 				class="plant"
-				aria-label="{it.p.title}: {it.auto ? 'по чеклисту — открыть' : it.level ? 'снять отметку' : 'отметить норму'}"
+				aria-label={tapLabel(it, it.level)}
 				aria-pressed={it.level > 0}
 				use:press={{ tap: () => (it.auto || disabled ? onopen(it.p) : onmark(it.p)), hold: () => onhold(it.p) }}
 			>
