@@ -52,7 +52,7 @@
 <Sheet title="Запись" {onclose}>
 	{#if per100 && entry.ref !== 'quick'}
 		{#if portions}
-			<AmountForm name={entry.name} {per100} {portions} amount={entry.amount} portion={entry.portion} meal={entry.meal} submit="Сохранить" onsubmit={update} ondelete={del} />
+			<AmountForm name={entry.name} {per100} {portions} tags={entry.tags} amount={entry.amount} portion={entry.portion} meal={entry.meal} submit="Сохранить" onsubmit={update} ondelete={del} />
 		{/if}
 	{:else}
 		<div class="quick">

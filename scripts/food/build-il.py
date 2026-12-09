@@ -14,7 +14,7 @@ d4f9c425-d657-4852-bd58-0cceb96a5f6d, open licence), fetched with the datastore 
   https://search.openfoodfacts.org/search?q=countries:"en:israel"&page_size=100&page=N&fields=code,product_name_he,
   product_name,generic_name_he,brands,quantity,serving_quantity,nutriments
 
-Writes src/lib/server/food/il.json: {keys, foods: [[ref, name, sub, [values per 100 g], [[portion, grams]], [other barcodes]?]]},
+Writes src/lib/server/food/il.json: {keys, foods: [[ref, name, sub, [values per 100 g], [[portion, grams]], kind ('p' vegetables or fruit, 'l' a drink, ''), [other barcodes]?]]},
 refs 'moh:<code>' and 'off:<barcode>'. Values are taken as published; a product with impossible numbers is left out.
 """
 import glob, json, os, re, sys
@@ -68,8 +68,21 @@ def moh(d):
         name = re.sub(r'\s+', ' ', f['shmmitzrach'] or '').strip()
         if not name or not plausible(vals):
             continue
-        out.append([f'moh:{f["Code"]}', name, (f.get('english_name') or '').strip() or None, vals, por.get(str(f['Code']), [])[:8]])
+        out.append([f'moh:{f["Code"]}', name, (f.get('english_name') or '').strip() or None, vals, por.get(str(f['Code']), [])[:8], moh_kind(f['smlmitzrach'])])
     return out
+
+
+def moh_kind(code):
+    """the food group of the Ministry's code (USDA FNDDS style): 61 juices, 92-94 drinks → 'l'; other 6 fruit, 7 vegetables → 'p'"""
+    c = str(code or '')
+    if c[:2] in ('61', '92', '93', '94'):
+        return 'l'
+    return 'p' if c[:1] in ('6', '7') else ''
+
+
+def is_drink(q):
+    """a package in millilitres or litres"""
+    return bool(re.match(r'\s*\d+(?:[.,]\d+)?\s*(מ"ל|מל|ml|ליטר|ל\b|l\b|cl)', (q or '').lower()))
 
 
 def package(q):
@@ -121,7 +134,7 @@ def off(d):
             same = groups.setdefault(squash(name), [])
             food = next((x for x in same if close(x[3], vals)), None)
             if food:
-                food[5].append(code)
+                food[6].append(code)
                 if brand:
                     have_b = [x.strip() for x in (food[2] or '').split(',') if x.strip()]
                     food[2] = ', '.join(dict.fromkeys(have_b + [x.strip() for x in brand.split(',')]))[:60]
@@ -129,11 +142,11 @@ def off(d):
                 have = [l for l, _ in food[4]]
                 food[4] += [x for x in por if x[0] not in have]
                 continue
-            food = [f'off:{code}', name[:100], brand, vals, por, []]
+            food = [f'off:{code}', name[:100], brand, vals, por, 'l' if is_drink(h.get('quantity')) else '', []]
             same.append(food)
             out.append(food)
     for food in out:
-        if not food[5]:
+        if not food[6]:
             food.pop()
         food[4] = food[4][:8]
     return out

@@ -5,8 +5,10 @@ import {
 	empty,
 	MEALS,
 	NUTRIENT_KEYS,
+	per100Of,
 	scale,
 	sum,
+	tagsOf,
 	targetsOf,
 	tdeeFromData,
 	trendOf,
@@ -15,6 +17,7 @@ import {
 	type Body,
 	type DayData,
 	type Entry,
+	type FoodKind,
 	type FoodView,
 	type Meal,
 	type Nutrients,
@@ -32,16 +35,22 @@ import { catalogFood, everyday, norm, searchCatalog } from './catalog.js';
 const nutrientsOf = (r: Record<string, unknown>): Nutrients => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (r[k] as number | null) ?? null])) as Nutrients;
 
 type CustomRow = typeof customFoods.$inferSelect;
-const customView = (r: CustomRow): FoodView => ({
-	ref: `custom:${r.id}`,
-	name: r.name,
-	sub: r.brand,
-	group: 'Мои продукты',
-	unit: r.unit,
-	per100: nutrientsOf(r),
-	portions: JSON.parse(r.portions) as Portion[],
-	source: 'custom'
-});
+const customView = (r: CustomRow): FoodView => {
+	const per100 = nutrientsOf(r);
+	const kind: FoodKind = r.unit === 'ml' ? 'drink' : null;
+	return {
+		ref: `custom:${r.id}`,
+		name: r.name,
+		sub: r.brand,
+		group: 'Мои продукты',
+		unit: r.unit,
+		per100,
+		portions: JSON.parse(r.portions) as Portion[],
+		source: 'custom',
+		kind,
+		tags: tagsOf(per100, kind)
+	};
+};
 
 export function foodOf(db: Db, ref: string): FoodView | null {
 	if (ref.startsWith('custom:')) {
@@ -49,7 +58,15 @@ export function foodOf(db: Db, ref: string): FoodView | null {
 		return r ? customView(r) : null;
 	}
 	const f = catalogFood(ref);
-	return f ? { ref: f.ref, name: f.name, sub: f.sub, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.source } : null;
+	return f ? { ref: f.ref, name: f.name, sub: f.sub, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.source, kind: f.kind, tags: tagsOf(f.per100, f.kind) } : null;
+}
+
+/** an entry's marks: by its own nutrients (a snapshot), the kind of its food (a drink, a vegetable) if still known */
+function entryTags(db: Db, e: Nutrients & { ref: string; grams: number | null }, kinds: Map<string, FoodKind>) {
+	const n = per100Of(e);
+	if (!n) return [];
+	if (!kinds.has(e.ref)) kinds.set(e.ref, e.ref === 'quick' ? null : (foodOf(db, e.ref)?.kind ?? null));
+	return tagsOf(n, kinds.get(e.ref));
 }
 
 /** the owner's foods first (by name), then the catalog */
@@ -208,13 +225,14 @@ export function copyMeal(db: Db, from: unknown, to: unknown, meal?: unknown): nu
 }
 
 export function entriesOf(db: Db, date: DateStr): Entry[] {
+	const kinds = new Map<string, FoodKind>();
 	return db
 		.select()
 		.from(foodLog)
 		.where(eq(foodLog.date, date))
 		.orderBy(asc(foodLog.id))
 		.all()
-		.map(({ createdAt: _, ...e }) => e);
+		.map(({ createdAt: _, ...e }) => ({ ...e, tags: entryTags(db, e, kinds) }));
 }
 
 /** the foods eaten in the last 90 days, the most frequent first, each as it was eaten last */
@@ -226,14 +244,18 @@ export function recentFoods(db: Db, today: DateStr, limit = 30): Recent[] {
 		.orderBy(desc(foodLog.date), desc(foodLog.id))
 		.all()
 		.filter((e) => e.ref !== 'quick');
-	const m = new Map<string, Recent>();
+	const m = new Map<string, Recent & { e: (typeof rows)[number] }>();
 	for (const e of rows) {
 		const key = `${e.ref}|${e.name}`;
 		const x = m.get(key);
 		if (x) x.times++;
-		else m.set(key, { ref: e.ref, name: e.name, amount: e.amount, portion: e.portion, grams: e.grams, kcal: e.kcal, meal: e.meal, times: 1 });
+		else m.set(key, { ref: e.ref, name: e.name, amount: e.amount, portion: e.portion, grams: e.grams, kcal: e.kcal, meal: e.meal, times: 1, tags: [], e });
 	}
-	return [...m.values()].sort((a, b) => b.times - a.times).slice(0, limit);
+	const kinds = new Map<string, FoodKind>();
+	return [...m.values()]
+		.sort((a, b) => b.times - a.times)
+		.slice(0, limit)
+		.map(({ e, ...r }) => ({ ...r, tags: entryTags(db, e, kinds) }));
 }
 
 /**

@@ -18,6 +18,7 @@
 	import CustomFoodForm from './CustomFoodForm.svelte';
 	import QuickForm from './QuickForm.svelte';
 	import QuickAdd from './QuickAdd.svelte';
+	import FoodTags from './FoodTags.svelte';
 	import MealPicker from './MealPicker.svelte';
 	import { amountText, fmt, iso, MEALS, type Meal, type QuickFood, type Recent } from '#lib/food.js';
 
@@ -124,6 +125,7 @@
 		<button class="pick" onclick={() => open(f.ref)}>
 			<span class="fn" dir="auto">{f.name}</span>
 			<small>{hint(f)}{#if f.sub}{' · '}<bdi>{f.sub}</bdi>{/if}</small>
+			<FoodTags tags={f.tags} limit={3} />
 		</button>
 		{#if f.source === 'custom'}
 			<button class="mini" onclick={() => ((editCustom = f), (view = 'custom'))} aria-label="Изменить продукт: {f.name}" title="Изменить"><Pencil size={18} /></button>
@@ -140,6 +142,7 @@
 			unit={chosen.food.unit}
 			per100={chosen.food.per100}
 			portions={chosen.food.portions}
+			tags={chosen.food.tags}
 			amount={chosen.amount}
 			portion={chosen.portion}
 			{meal}
@@ -235,6 +238,7 @@
 								<button class="pick" onclick={() => open(r.ref, r.amount, r.portion)}>
 									<span class="fn" dir="auto">{r.name}</span>
 									<small>{amountText(r.amount, r.portion, r.grams)} · {fmt(r.kcal)} ккал</small>
+									<FoodTags tags={r.tags} limit={3} />
 								</button>
 								<button class="add" onclick={() => addRecent(r)} aria-label="Добавить как в прошлый раз: {r.name}" title="Как в прошлый раз"><Plus size={20} /></button>
 							</li>

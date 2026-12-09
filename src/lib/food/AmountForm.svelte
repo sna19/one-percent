@@ -1,7 +1,8 @@
 <script lang="ts">
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import MealPicker from './MealPicker.svelte';
-	import { fmt, saltG, scale, type Meal, type Nutrients, type Portion } from '#lib/food.js';
+	import FoodTags from './FoodTags.svelte';
+	import { fmt, saltG, scale, type Meal, type Nutrients, type Portion, type Tag } from '#lib/food.js';
 
 	/**
 	 * How much of a food: a number and its unit (grams or one of the food's portions), the meal, and what it comes
@@ -20,8 +21,10 @@
 		submit: string;
 		onsubmit: (x: { amount: number; portion: string; meal: Meal }) => Promise<string | null>;
 		ondelete?: () => Promise<string | null>;
+		/** the food's marks: rich in, too much of */
+		tags?: Tag[];
 	}
-	let { name, sub = null, unit = 'g', per100, portions, amount: a0, portion: p0, meal: m0, submit, onsubmit, ondelete }: Props = $props();
+	let { name, sub = null, unit = 'g', per100, portions, amount: a0, portion: p0, meal: m0, submit, onsubmit, ondelete, tags = [] }: Props = $props();
 
 	// a portion is the usual start: «1 шт» is one tap; grams when the food has no portions
 	// svelte-ignore state_referenced_locally
@@ -98,6 +101,9 @@
 		<span class="mac num">Б {fmt(n.p)} · Ж {fmt(n.f)} · У {fmt(n.c)}</span>
 		<span class="salt num">Соль {n.na === null ? '—' : fmt(saltG(n.na), (saltG(n.na) ?? 0) < 1 ? 2 : 1)} г</span>
 	</div>
+	{#if tags.length}
+		<div class="marks"><FoodTags {tags} {per100} {unit} /><small class="muted">на 100 {u}</small></div>
+	{/if}
 
 	<MealPicker bind:value={meal} />
 
@@ -106,6 +112,16 @@
 </div>
 
 <style>
+	.marks {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.marks .muted {
+		color: var(--muted);
+		font-size: 12px;
+	}
 	.af {
 		display: grid;
 		gap: 12px;

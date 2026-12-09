@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountText, bmrOf, DEFAULT_PROFILE, limitState, mealOf, per100Of, ruPortion, saltG, scale, sum, targetsOf, tdeeFromData, trendOf, weeklyRate, empty } from './food.js';
+import { amountText, bmrOf, DEFAULT_PROFILE, limitState, mealOf, per100Of, ruPortion, saltG, scale, sum, tagsOf, targetsOf, tdeeFromData, trendOf, weeklyRate, empty } from './food.js';
 import { withFood } from './nav.svelte.js';
 import { addDays } from './dates.js';
 
@@ -59,5 +59,25 @@ describe('food', () => {
 		expect(withFood(['today', 'week'])).toEqual(['today', 'food', 'week']);
 		expect(withFood(['week', 'links', 'inbox', 'settings', 'pressure'])).toEqual(['food', 'week', 'links', 'inbox', 'settings']);
 		expect(withFood(['food', 'today'])).toEqual(['food', 'today']);
+	});
+});
+
+describe('marks of a food', () => {
+	const n = (x: Partial<ReturnType<typeof empty>>) => ({ ...empty(), ...x });
+	it('red over the Israeli red-label limits, stricter for drinks; the sugar of fruit is not a warning', () => {
+		expect(tagsOf(n({ kcal: 250, na: 401 }))).toEqual(['salty']);
+		expect(tagsOf(n({ kcal: 250, na: 400 }))).toEqual([]);
+		expect(tagsOf(n({ kcal: 40, sug: 6 }), 'drink')).toEqual(['sweet']);
+		expect(tagsOf(n({ kcal: 40, sug: 6 }))).toEqual([]);
+		expect(tagsOf(n({ kcal: 280, sug: 63 }), 'produce')).toEqual([]);
+		expect(tagsOf(n({ kcal: 884, f: 100, sat: 14 }))).toEqual(['fatty']);
+	});
+	it('green when rich: protein by its share of energy, fibre per 100 g or per 100 kcal, minerals also per 100 kcal', () => {
+		expect(tagsOf(n({ kcal: 98, p: 11 }))).toEqual(['protein']);
+		expect(tagsOf(n({ kcal: 23, p: 2.9 }))).toEqual([]);
+		expect(tagsOf(n({ kcal: 19, fib: 1.1 }))).toEqual(['fiber']);
+		expect(tagsOf(n({ kcal: 89, k: 358 }))).toEqual(['k']);
+		// milk chocolate: magnesium per 100 g, but with 535 kcal — not «rich»
+		expect(tagsOf(n({ kcal: 535, sug: 52, sat: 18, mg: 63 }))).toEqual(['sweet', 'fatty']);
 	});
 });

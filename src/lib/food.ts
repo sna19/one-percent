@@ -249,6 +249,59 @@ export const fmt = (x: number | null | undefined, d = 0) => (x === null || x ===
 // ── what the screens get (the server builds it: src/lib/server/food/diary.ts) ───────────────────────
 
 /** A food as the screens see it: from the catalog or the owner's own. */
+/**
+ * What a food is, for its marks: 'produce' — vegetables and fruit (their sugar is the fruit's own, not a warning),
+ * 'drink' — counted per 100 ml with the stricter limits of drinks.
+ */
+export type FoodKind = 'produce' | 'drink' | null;
+
+/** a mark on a food: what it is rich in, or what there is too much of */
+export type Tag = 'salty' | 'sweet' | 'fatty' | 'protein' | 'fiber' | 'k' | 'mg' | 'ca' | 'fe' | 'vc';
+
+/**
+ * Too much (red), per 100 g: the Israeli red front-of-pack label, phase 2 (since 2021) — sodium over 400 mg, sugars
+ * over 10 g, saturated fat over 4 g; drinks per 100 ml: 300 mg, 5 g, 3 g.
+ * Rich in (green), the EU nutrition claims: protein — at least 20% of the energy (and 8 g, so a leaf is not «protein»);
+ * fibre — 6 g per 100 g or 3 g per 100 kcal; minerals and vitamin C — 15% of the daily value per 100 g (7.5% per
+ * 100 ml of a drink) and half of it per 100 kcal, so a dense snack is not «rich»: potassium 300 mg, magnesium 56,
+ * calcium 120, iron 2.1, vitamin C 12.
+ */
+export const TAGS: Record<Tag, { label: string; good: boolean; key: NutrientKey; unit: string; what: string }> = {
+	salty: { label: 'Солёное', good: false, key: 'na', unit: 'мг', what: 'натрий' },
+	sweet: { label: 'Сладкое', good: false, key: 'sug', unit: 'г', what: 'сахара' },
+	fatty: { label: 'Жирное', good: false, key: 'sat', unit: 'г', what: 'насыщенные жиры' },
+	protein: { label: 'Белок', good: true, key: 'p', unit: 'г', what: 'белок' },
+	fiber: { label: 'Клетчатка', good: true, key: 'fib', unit: 'г', what: 'клетчатка' },
+	k: { label: 'Калий', good: true, key: 'k', unit: 'мг', what: 'калий' },
+	mg: { label: 'Магний', good: true, key: 'mg', unit: 'мг', what: 'магний' },
+	ca: { label: 'Кальций', good: true, key: 'ca', unit: 'мг', what: 'кальций' },
+	fe: { label: 'Железо', good: true, key: 'fe', unit: 'мг', what: 'железо' },
+	vc: { label: 'Витамин C', good: true, key: 'vc', unit: 'мг', what: 'витамин C' }
+};
+const RED = { solid: { na: 400, sug: 10, sat: 4 }, drink: { na: 300, sug: 5, sat: 3 } };
+const RICH = { k: 300, mg: 56, ca: 120, fe: 2.1, vc: 12 } as const;
+
+/** the marks of a food by its nutrients per 100 g (ml): the warnings first, then what it is rich in */
+export function tagsOf(n: Nutrients, kind: FoodKind = null): Tag[] {
+	const red = kind === 'drink' ? RED.drink : RED.solid;
+	const over = (v: number | null, limit: number) => v !== null && v > limit;
+	const tags: Tag[] = [];
+	if (over(n.na, red.na)) tags.push('salty');
+	if (kind !== 'produce' && over(n.sug, red.sug)) tags.push('sweet');
+	if (over(n.sat, red.sat)) tags.push('fatty');
+	const kcal = n.kcal ?? 0;
+	if (n.p !== null && n.p >= 8 && kcal > 0 && (n.p * 4) / kcal >= 0.2) tags.push('protein');
+	if (n.fib !== null && (n.fib >= 6 || (kcal > 0 && n.fib >= 1 && (n.fib / kcal) * 100 >= 3))) tags.push('fiber');
+	const share = kind === 'drink' ? 0.5 : 1;
+	// and half of it per 100 kcal too: chocolate has magnesium per 100 g, but with 530 kcal
+	const dense = (v: number, t: number) => kcal <= 0 || (v / kcal) * 100 >= t / 2;
+	for (const k of ['k', 'mg', 'ca', 'fe', 'vc'] as const) {
+		const v = n[k] ?? 0;
+		if (v >= RICH[k] * share && dense(v, RICH[k])) tags.push(k);
+	}
+	return tags;
+}
+
 export interface FoodView {
 	ref: string;
 	name: string;
@@ -260,6 +313,8 @@ export interface FoodView {
 	portions: Portion[];
 	/** everyday — Russian names; moh — Israel's Ministry of Health «צמרת»; off — Open Food Facts (Israel); usda; custom */
 	source: 'everyday' | 'moh' | 'off' | 'usda' | 'custom';
+	kind: FoodKind;
+	tags: Tag[];
 }
 
 export interface Entry extends Nutrients {
@@ -272,6 +327,8 @@ export interface Entry extends Nutrients {
 	portion: string;
 	grams: number | null;
 	kcal: number;
+	/** the food's marks, by the entry's own nutrients (filled when the day is read) */
+	tags?: Tag[];
 }
 
 /** a food eaten before: one tap adds it again as it was last time */
@@ -284,6 +341,7 @@ export interface Recent {
 	kcal: number;
 	meal: Meal;
 	times: number;
+	tags: Tag[];
 }
 
 export interface Body {

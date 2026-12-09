@@ -12,6 +12,7 @@
 	import FoodPicker from '#lib/food/FoodPicker.svelte';
 	import EntrySheet from '#lib/food/EntrySheet.svelte';
 	import QuickAdd from '#lib/food/QuickAdd.svelte';
+	import FoodTags from '#lib/food/FoodTags.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
@@ -215,7 +216,7 @@
 								<button class="erow" onclick={() => (editing = e)}>
 									<span class="en" dir="auto">{e.name}</span>
 									<span class="ek num">{fmt(e.kcal)}</span>
-									<small class="num">{[e.ref === 'quick' ? 'без продукта' : amountText(e.amount, e.portion, e.grams), saltText(e.na)].filter(Boolean).join(' · ')}</small>
+									<small class="num">{[e.ref === 'quick' ? 'без продукта' : amountText(e.amount, e.portion, e.grams), saltText(e.na)].filter(Boolean).join(' · ')}{#if e.tags?.length}{' '}<FoodTags tags={e.tags} limit={2} />{/if}</small>
 								</button>
 							</li>
 						{/each}

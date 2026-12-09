@@ -1,10 +1,10 @@
-import { empty, NUTRIENT_KEYS, ruPortion, type Nutrients, type Portion } from '../../food.js';
+import { empty, NUTRIENT_KEYS, ruPortion, type FoodKind, type Nutrients, type Portion } from '../../food.js';
 
 // read as text and parsed once: a 1.5 MB JSON typed by TypeScript would slow every check down
 const files = import.meta.glob('./*.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 type UsdaFood = [number, string, number, (number | null)[], [string, number][]];
-/** [ref, name, sub, values by keys, portions, other barcodes of the same product?] */
-type IlFood = [string, string, string | null, (number | null)[], [string, number][], string[]?];
+/** [ref, name, sub, values by keys, portions, kind ('p' vegetables or fruit, 'l' a drink, ''), other barcodes of the same product?] */
+type IlFood = [string, string, string | null, (number | null)[], [string, number][], string, string[]?];
 
 /**
  * The catalog of foods that ships with the app, read once and kept in memory, searched by words:
@@ -30,6 +30,7 @@ export interface CatalogFood {
 	/** one of the everyday foods with a Russian name */
 	everyday: boolean;
 	source: CatalogSource;
+	kind: FoodKind;
 	/** the line under the name: the Hebrew name of an everyday food, the English one of the Ministry's, a brand */
 	sub: string | null;
 	/** words to search by, normalised */
@@ -50,6 +51,12 @@ export const norm = (s: string) =>
 		.replace(/['"`’׳״]/g, '')
 		.replace(/[^\p{L}\p{N}%]+/gu, ' ')
 		.trim();
+
+/** the everyday groups: vegetables and fruit, drinks */
+const kindOfGroup = (g: string): FoodKind => (g === 'Овощи' || g === 'Фрукты и ягоды' ? 'produce' : g === 'Напитки' ? 'drink' : null);
+/** USDA's categories: 9 fruits and juices, 11 vegetables, 14 beverages */
+const kindOfUsda = (cat: number, desc: string): FoodKind =>
+	cat === 14 || (cat === 9 && /\bjuice|nectar|drink/i.test(desc)) ? 'drink' : cat === 9 || cat === 11 ? 'produce' : null;
 
 let cache: { all: CatalogFood[]; byRef: Map<string, CatalogFood> } | null = null;
 
@@ -91,6 +98,7 @@ function load() {
 				portions: r.por.map(([label, grams]) => ({ label, grams })),
 				everyday: true,
 				source: 'everyday',
+				kind: kindOfGroup(r.g),
 				sub: r.he[0] ?? null,
 				words: norm([r.name, ...r.al, ...r.he].join(' '))
 			});
@@ -109,6 +117,8 @@ function load() {
 			portions: r.por.map(([label, grams]) => ({ label, grams })),
 			everyday: true,
 			source: 'everyday',
+			// a latte is milk: its sugar is the milk's own (the red label leaves plain milk alone)
+			kind: /^milk\b/i.test(f[1]) ? null : kindOfGroup(r.g),
 			sub: r.he[0] ?? null,
 			words: norm([r.name, ...r.al, ...r.he, f[1]].join(' '))
 		});
@@ -127,6 +137,7 @@ function load() {
 			portions: f[4].map(([label, grams]) => ({ label: ruPortion(label), grams })),
 			everyday: false,
 			source: 'usda',
+			kind: kindOfUsda(f[2], f[1]),
 			sub: null,
 			words: norm(f[1])
 		});
@@ -134,7 +145,7 @@ function load() {
 	if (files['./il.json']) {
 		const il = JSON.parse(files['./il.json']) as { keys: string[]; foods: IlFood[] };
 		const at = NUTRIENT_KEYS.map((k) => il.keys.indexOf(k));
-		for (const [ref, name, sub, vals, por, codes] of il.foods) {
+		for (const [ref, name, sub, vals, por, kind, codes] of il.foods) {
 			const per100 = empty();
 			NUTRIENT_KEYS.forEach((k, i) => (per100[k] = at[i] >= 0 ? (vals[at[i]] ?? null) : null));
 			all.push({
@@ -147,6 +158,7 @@ function load() {
 				portions: por.map(([label, grams]) => ({ label, grams })),
 				everyday: false,
 				source: ref.startsWith('off:') ? 'off' : 'moh',
+				kind: kind === 'p' ? 'produce' : kind === 'l' ? 'drink' : null,
 				sub,
 				// a barcode is a word too: typed or, later, scanned
 				words: norm(`${name} ${sub ?? ''} ${ref.startsWith('off:') ? ref.slice(4) : ''} ${codes?.join(' ') ?? ''}`)
