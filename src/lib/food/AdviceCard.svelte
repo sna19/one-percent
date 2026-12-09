@@ -1,19 +1,20 @@
 <script lang="ts">
 	import Sparkles from '@lucide/svelte/icons/sparkles';
-	import Candy from '@lucide/svelte/icons/candy';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import AdviceList from './AdviceList.svelte';
-	import { mealOf, type Advice, type AdviceGoal } from '#lib/food.js';
+	import MentorTiles from './MentorTiles.svelte';
+	import { mealOf, type Advice, type AdviceView } from '#lib/food.js';
 
 	/**
 	 * «Что съесть сейчас» under the day's numbers (owner 9.12.2026: «В неопределенности я хочу не решать самому, а
 	 * обратиться к помощнику одним кликом»): what is left of the calories and what the day lacks, three ideas to write
-	 * with one tap, and «Хочется сладкого?» for the evening — the moment to catch before the cookies.
+	 * with one tap; then the mentor's doors — pressure, vessels, sugar, the sweet craving (lit in the evening, the moment
+	 * to catch before the cookies), the shop, eating out.
 	 */
 	interface Props {
 		advice: Advice;
 		post: (body: Record<string, unknown>) => Promise<{ error: string | null; id?: number }>;
-		onopen: (goal: AdviceGoal) => void;
+		onopen: (v: AdviceView) => void;
 	}
 	let { advice, post, onopen }: Props = $props();
 	const hour = new Date().getHours();
@@ -36,7 +37,7 @@
 		</div>
 	{/if}
 	<AdviceList items={advice.items} {meal} {post} />
-	<button class="sweet" class:evening={hour >= 18} onclick={() => onopen('sweet')}><Candy size={18} />Хочется сладкого?</button>
+	<MentorTiles {onopen} />
 </div>
 
 <style>
@@ -96,27 +97,5 @@
 		font: inherit;
 		font-size: 13px;
 		cursor: pointer;
-	}
-	.sweet {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		width: 100%;
-		min-height: 44px;
-		margin-top: 6px;
-		border: 1px solid var(--line);
-		border-radius: 12px;
-		background: none;
-		color: var(--text);
-		font: inherit;
-		font-size: 14px;
-		cursor: pointer;
-	}
-	/* in the evening the sweet is near: the button says so */
-	.sweet.evening {
-		border-color: var(--ink-amber);
-		background: color-mix(in srgb, var(--ink-amber) 10%, transparent);
-		font-weight: 600;
 	}
 </style>

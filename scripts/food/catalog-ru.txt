@@ -52,7 +52,7 @@
 Рыба и морепродукты|Тунец консервированный в масле|тунец в масле|fish, tuna, light, canned in oil, drained solids|банка=120
 Рыба и морепродукты|Треска|треска,белая рыба|fish, cod, atlantic, cooked, dry heat|филе=150
 Рыба и морепродукты|Тилапия|тилапия,амнон|fish, tilapia, cooked, dry heat|филе=120
-Рыба и морепродукты|Сардины в масле|сардины|fish, sardine, atlantic, canned in oil, drained solids with bone|шт=12
+Рыба и морепродукты|Сардины в масле|сардины|fish, sardine, atlantic, canned in oil, drained solids with bone|шт=12;банка=90
 Рыба и морепродукты|Сельдь маринованная|селёдка,сельдь,херинг|fish, herring, atlantic, pickled|кусок=15
 Рыба и морепродукты|Скумбрия|скумбрия,макрель|fish, mackerel, atlantic, cooked, dry heat|филе=100
 Рыба и морепродукты|Креветки|креветки|crustaceans, shrimp, cooked|порция=85
@@ -132,7 +132,9 @@
 Овощи|Шпинат|шпинат|spinach, raw|стакан=30
 Овощи|Салат листовой|салат,латук|lettuce, green leaf, raw|стакан=36
 Овощи|Руккола|рукола|arugula, raw|стакан=20
-Овощи|Свёкла варёная|свекла|beets, cooked, boiled, drained|шт=50
+Овощи|Свёкла варёная|свекла,свёкла в вакууме|beets, cooked, boiled, drained|шт=100;стакан=170
+Овощи|Рукола|руккола,рукола,бейби-листья|arugula, raw|горсть=20;пакет=100
+Овощи|Помидоры черри|черри,помидорки|tomatoes, red, ripe, raw, year round average|стакан=149;шт=17
 Овощи|Тыква|тыква|pumpkin, raw|стакан=116
 Овощи|Шампиньоны|грибы|mushrooms, white, raw|стакан=70
 Овощи|Кукуруза|кукуруза сладкая|corn, sweet, yellow, canned, whole kernel, drained solids|ст. ложка=10;початок=90
@@ -226,3 +228,4 @@
 Готовые блюда|Наггетсы куриные|наггетсы|fast foods, chicken tenders|шт=16
 Напитки|Какао на молоке|какао,горячий шоколад|milk, chocolate beverage, hot cocoa, homemade|стакан=250
 Напитки|Кофе с молоком (латте)|латте,капучино,кофе с молоком|milk, lowfat, fluid, 1% milkfat, with added vitamin a and vitamin d|чашка латте (молоко)=200;капучино (молоко)=120
+Напитки|Чай каркаде|каркаде,гибискус|beverages, tea, hibiscus, brewed|чашка=240

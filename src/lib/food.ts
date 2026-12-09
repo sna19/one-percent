@@ -356,16 +356,28 @@ export interface Body {
 	tdeeData: { tdee: number; days: number } | null;
 }
 
-/** what «Что съесть» picks for: what the day lacks most, or one thing; «sweet» — instead of the sweet */
-export type AdviceGoal = 'now' | 'fiber' | 'protein' | 'k' | 'sweet';
+/**
+ * what «Что съесть» picks for: what the day lacks most; one nutrient; one of the owner's health aims (blood pressure,
+ * vessels, blood sugar); «sweet» — instead of the sweet
+ */
+export type AdviceGoal = 'now' | 'bp' | 'vessels' | 'sugar' | 'sweet' | 'protein' | 'fiber' | 'k';
+/** the health aims: every idea is weighed by them, and each has its own view */
+export type Aim = 'bp' | 'vessels' | 'sugar';
+export const AIMS: Aim[] = ['bp', 'vessels', 'sugar'];
+export const isAim = (g: string): g is Aim => (AIMS as string[]).includes(g);
+/** what the mentor's sheet opens on: a pick for a goal, the shopping list, eating out */
+export type AdviceView = AdviceGoal | 'shop' | 'out';
 export const ADVICE_GOALS: { key: AdviceGoal; label: string }[] = [
 	{ key: 'now', label: 'Сейчас' },
-	{ key: 'fiber', label: 'Клетчатка' },
+	{ key: 'bp', label: 'Давление' },
+	{ key: 'vessels', label: 'Сосуды' },
+	{ key: 'sugar', label: 'Сахар' },
+	{ key: 'sweet', label: 'Сладкое' },
 	{ key: 'protein', label: 'Белок' },
-	{ key: 'k', label: 'Калий' },
-	{ key: 'sweet', label: 'Сладкое' }
+	{ key: 'fiber', label: 'Клетчатка' },
+	{ key: 'k', label: 'Калий' }
 ];
-export type AdviceIcon = 'carrot' | 'apple' | 'salad' | 'bean' | 'egg' | 'fish' | 'milk' | 'nut' | 'wheat' | 'cherry' | 'citrus' | 'grape' | 'leaf' | 'drumstick' | 'banana' | 'candy' | 'soup';
+export type AdviceIcon = 'carrot' | 'apple' | 'salad' | 'bean' | 'egg' | 'fish' | 'milk' | 'nut' | 'wheat' | 'cherry' | 'citrus' | 'grape' | 'leaf' | 'drumstick' | 'banana' | 'candy' | 'soup' | 'cup';
 
 /** one idea: a food and how much, what it gives towards the day, and how to eat it */
 export interface AdviceItem {
@@ -375,8 +387,8 @@ export interface AdviceItem {
 	portion: string;
 	grams: number;
 	kcal: number;
-	/** what it adds to what is lacking: «+7 г клетчатки» */
-	gains: { key: 'fib' | 'p' | 'k' | 'produce'; value: number; text: string }[];
+	/** what it adds to what is lacking: «+7 г клетчатки», «нитраты», «0,1 г соли» */
+	gains: { key: string; value: number; text: string }[];
 	tip: string;
 	icon: AdviceIcon;
 	tags: Tag[];
@@ -404,7 +416,24 @@ export interface Advice {
 	/** what lacks, the most first: chips that open the sheet on it */
 	lacks: { goal: AdviceGoal; text: string }[];
 	stat: AdviceStat | null;
+	/** an aim's view: where the day stands on what matters for it */
+	checks: AdviceCheck[];
 	items: AdviceItem[];
+}
+
+/** one line of an aim's day: salt against its limit, potassium against its target, fish this week… */
+export interface AdviceCheck {
+	label: string;
+	value: number;
+	target: number;
+	unit: string;
+	/** a limit — less is better; else a target — more is better */
+	limit: boolean;
+	/** decimals to show */
+	digits: number;
+	state: 'good' | 'near' | 'low' | 'over';
+	/** what it means, when the number alone does not say: «за 7 дней» */
+	note?: string;
 }
 
 /** a food written with one tap, without a search: the vegetables, a fruit, the dressing */
@@ -444,6 +473,8 @@ export interface DayData {
  * without it «גביע · 120 ккал» shows as «120 · גביע ккал».
  */
 export const iso = (s: string) => (/[\u0590-\u05FF]/.test(s) ? `\u2068${s}\u2069` : s);
+/** each Hebrew run inside a Russian sentence isolated: «вместо коттеджа — גבינה לבנה 5% или טבורוג» keeps its order */
+export const isoRuns = (s: string) => s.replace(/[\u0590-\u05FF][\u0590-\u05FF0-9%'"׳״ ]*[\u0590-\u05FF0-9%]|[\u0590-\u05FF]/g, (m) => `\u2068${m}\u2069`);
 /** «2 шт · 100 г», «ломтик · 32 г», «1,5 × стакан · 252 г», «150 г» — an entry's amount as a line under its name */
 export function amountText(amount: number, portion: string, grams: number | null, unit: 'g' | 'ml' = 'g'): string {
 	const u = unit === 'ml' ? 'мл' : 'г';

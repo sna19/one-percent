@@ -2,11 +2,16 @@ import { sql, type AnyColumn } from 'drizzle-orm';
 import { addDays, type DateStr } from '../../dates.js';
 import {
 	fmt,
+	isAim,
 	mealOf,
+	NUTRIENTS,
 	PRODUCE_G,
+	saltG,
 	tagsOf,
 	type Advice,
+	type AdviceCheck,
 	type AdviceGoal,
+	type Aim,
 	type AdviceIcon,
 	type AdviceItem,
 	type AdviceStat,
@@ -29,7 +34,10 @@ import { everyday } from './catalog.js';
  */
 interface Idea {
 	/** an everyday food's name */
-	name: string;
+	name?: string;
+	/** or any food of the bank (an Israeli one), shown as `label` */
+	ref?: string;
+	label?: string;
 	portion: string;
 	amount?: number;
 	icon: AdviceIcon;
@@ -38,7 +46,28 @@ interface Idea {
 	meals?: Meal[];
 	/** instead of the sweet: «Сладкое» */
 	sweet?: true;
+	/** what the numbers do not show: nitrates, omega-3… — each helps an aim (see GOOD) */
+	good?: Good[];
 }
+
+/**
+ * What a food does for the aims beyond its nutrients in the bank (owner 10.12.2026: «для сосудов и от давления мне нужна
+ * соответствующая диета… для уменьшения сахара»). The evidence: dietary nitrate (beetroot, rocket, spinach) lowers
+ * the pressure by a few mmHg; omega-3 of oily fish, the fats of olive oil and nuts (PREDIMED), the soluble fibre of oats
+ * and legumes (LDL) and the polyphenols of berries are good for the vessels; legumes and whole grains raise the blood
+ * sugar slowly; hibiscus tea lowers the pressure a little.
+ */
+type Good = 'nitrate' | 'omega3' | 'legume' | 'whole' | 'oats' | 'mufa' | 'berry' | 'hibiscus';
+const GOOD: Record<Good, { text: string; aims: Partial<Record<Aim, number>> }> = {
+	nitrate: { text: 'нитраты', aims: { bp: 1.2, vessels: 0.3 } },
+	omega3: { text: 'омега-3', aims: { vessels: 1, bp: 0.1 } },
+	legume: { text: 'медленные углеводы', aims: { sugar: 0.35, vessels: 0.25 } },
+	whole: { text: 'цельное зерно', aims: { sugar: 0.2, vessels: 0.15 } },
+	oats: { text: 'бета-глюкан', aims: { vessels: 0.45, sugar: 0.2 } },
+	mufa: { text: 'полезные жиры', aims: { vessels: 0.3 } },
+	berry: { text: 'полифенолы', aims: { vessels: 0.2 } },
+	hibiscus: { text: 'для давления', aims: { bp: 0.5 } }
+};
 
 const MAIN: Meal[] = ['lunch', 'dinner'];
 /** not for breakfast */
@@ -53,45 +82,53 @@ const IDEAS: Idea[] = [
 	{ name: 'Брокколи', portion: 'стакан', amount: 2, icon: 'leaf', tip: '5 минут на пару, сверху лимон.', meals: MAIN },
 	{ name: 'Салат израильский', portion: 'тарелка', icon: 'salad', tip: 'Огурец, помидор, перец. Масло — отдельной записью.' },
 	{ name: 'Морковь', portion: 'шт', amount: 2, icon: 'carrot', tip: 'Палочками — к хумусу или просто так.', meals: LATER },
-	{ name: 'Шпинат', portion: 'стакан', amount: 2, icon: 'leaf', tip: 'Две горсти в омлет или салат: калий и магний.', meals: MAIN },
+	{ name: 'Шпинат', portion: 'стакан', amount: 2, icon: 'leaf', tip: 'Две горсти в омлет или салат: калий, магний и нитраты.', meals: MAIN, good: ['nitrate'] },
+	{ name: 'Рукола', portion: 'горсть', amount: 2, icon: 'salad', tip: 'Две горсти из пакета (רוקט, уже помыта) — в салат или к любому блюду. Из всей зелени больше всего нитратов.', meals: MAIN, good: ['nitrate'] },
+	{ name: 'Свёкла варёная', portion: 'шт', icon: 'carrot', tip: 'Из вакуума (סלק מבושל בוואקום) — готова: нарежь, лимон и ложка масла. Нитраты и калий.', meals: MAIN, good: ['nitrate'] },
+	{ name: 'Помидоры черри', portion: 'стакан', icon: 'cherry', tip: 'Горсть черри к любому приёму — без ножа и доски.' },
 	// legumes: fibre, protein and potassium at once
-	{ name: 'Чечевица варёная', portion: 'стакан', icon: 'bean', tip: 'Красная варится за 15 минут: суп или гарнир. Клетчатка, белок и калий.', meals: MAIN },
-	{ name: 'Нут варёный', portion: 'стакан', amount: 0.5, icon: 'bean', tip: 'Из банки: промой, в салат или запеки с паприкой.', meals: MAIN },
-	{ name: 'Фасоль белая варёная', portion: 'стакан', amount: 0.5, icon: 'bean', tip: 'В суп или салат с луком и петрушкой.', meals: MAIN },
-	{ name: 'Эдамаме', portion: 'стакан', amount: 0.5, icon: 'bean', tip: 'Из морозилки: 5 минут в кипятке — к чаю вместо снеков.' },
-	{ name: 'Хумус', portion: 'порция', icon: 'bean', tip: 'С морковью и перцем вместо хлеба.', meals: LATER },
+	{ name: 'Чечевица варёная', portion: 'стакан', icon: 'bean', tip: 'Красная варится за 15 минут: суп или гарнир. Клетчатка, белок и калий.', meals: MAIN, good: ['legume'] },
+	{ name: 'Нут варёный', portion: 'стакан', amount: 0.5, icon: 'bean', tip: 'Из банки: промой — уйдёт и соль; в салат или запеки с паприкой.', meals: MAIN, good: ['legume'] },
+	{ name: 'Фасоль белая варёная', portion: 'стакан', amount: 0.5, icon: 'bean', tip: 'В суп или салат с луком и петрушкой.', meals: MAIN, good: ['legume'] },
+	{ name: 'Эдамаме', portion: 'стакан', amount: 0.5, icon: 'bean', tip: 'Из морозилки: 5 минут в кипятке — к чаю вместо снеков.', good: ['legume'] },
+	{ name: 'Хумус', portion: 'порция', icon: 'bean', tip: 'С морковью и перцем вместо хлеба.', meals: LATER, good: ['legume'] },
 	{ name: 'Тофу', portion: 'порция', icon: 'bean', tip: 'Обжарь кубиками с овощами и ложкой соевого соуса.', meals: MAIN },
 	// grains and seeds, in the morning
-	{ name: 'Овсянка на воде', portion: 'тарелка', icon: 'wheat', tip: 'С ягодами или тёртым яблоком вместо сахара.', meals: ['breakfast'] },
+	{ name: 'Овсянка на воде', portion: 'тарелка', icon: 'wheat', tip: 'С ягодами или тёртым яблоком вместо сахара. Овёс снижает «плохой» холестерин.', meals: ['breakfast'], good: ['oats', 'whole'] },
 	{ name: 'Семена чиа', portion: 'ст. ложка', icon: 'nut', tip: 'Ложку в йогурт или овсянку — 4 г клетчатки.', meals: ['breakfast', 'snack'] },
-	{ name: 'Хлеб цельнозерновой', portion: 'ломтик', amount: 2, icon: 'wheat', tip: 'Вместо белого: клетчатки втрое больше.', meals: ['breakfast', 'lunch'] },
+	{ name: 'Хлеб цельнозерновой', portion: 'ломтик', amount: 2, icon: 'wheat', tip: 'Вместо белого: клетчатки втрое больше.', meals: ['breakfast', 'lunch'], good: ['whole'] },
 	// nuts: natural, a handful
-	{ name: 'Миндаль', portion: 'горсть', icon: 'nut', tip: 'Натуральный, не «פיצוחים קלויים» — жареные обычно солёные. Горсть, не больше.' },
-	{ name: 'Грецкий орех', portion: 'горсть', icon: 'nut', tip: 'Натуральные, горсть в день — они калорийные.' },
+	{ name: 'Миндаль', portion: 'горсть', icon: 'nut', tip: 'Натуральный, не «פיצוחים קלויים» — жареные обычно солёные. Горсть, не больше.', good: ['mufa'] },
+	{ name: 'Грецкий орех', portion: 'горсть', icon: 'nut', tip: 'Натуральные, горсть в день — они калорийные.', good: ['mufa', 'omega3'] },
 	// protein
 	{ name: 'Творог 5% (коттедж)', portion: 'баночка', amount: 0.5, icon: 'milk', tip: 'С огурцом и зеленью — или ложкой вечером: сытно надолго.' },
 	{ name: 'Греческий йогурт 0%', portion: 'баночка', icon: 'milk', tip: 'С корицей или ягодами — белок без жира.' },
 	{ name: 'Яйцо варёное', portion: 'шт', amount: 2, icon: 'egg', tip: 'Свари сразу несколько на 2–3 дня — перекус готов.' },
 	{ name: 'Тунец консервированный в воде', portion: 'банка', icon: 'fish', tip: 'В салат с овощами или на хлебец.' },
+	{ ref: 'moh:532', label: 'Белый сыр 5%', portion: 'כף', amount: 3, icon: 'milk', tip: 'גבינה לבנה 5% вместо коттеджа: соли меньше, белок тот же. С огурцом и зеленью.' },
+	{ ref: 'moh:520', label: 'Творог без соли', portion: 'כף', amount: 4, icon: 'milk', tip: 'טבורוג без добавленной соли: 22 г белка — с ягодами или с зеленью и чесноком.' },
+	{ name: 'Сардины в масле', portion: 'банка', icon: 'fish', tip: 'На хлебец с лимоном: омега-3 и кальций из косточек. Банка солоновата — раз в неделю.', meals: LATER, good: ['omega3'] },
+	{ name: 'Скумбрия', portion: 'филе', icon: 'fish', tip: 'Филе 15 минут в духовке с лимоном — рыба, где омега-3 больше всего.', meals: MAIN, good: ['omega3'] },
 	{ name: 'Куриная грудка (готовая)', portion: 'порция', icon: 'drumstick', tip: 'Запеки сразу на 2–3 дня вперёд.', meals: MAIN },
 	{ name: 'Индейка грудка', portion: 'порция', icon: 'drumstick', tip: 'На сковороде 10 минут, с овощами.', meals: MAIN },
-	{ name: 'Лосось (готовый)', portion: 'филе', icon: 'fish', tip: '15 минут в духовке: белок, калий и омега-3.', meals: MAIN },
+	{ name: 'Лосось (готовый)', portion: 'филе', icon: 'fish', tip: '15 минут в духовке: белок, калий и омега-3.', meals: MAIN, good: ['omega3'] },
 	{ name: 'Кефир', portion: 'стакан', icon: 'milk', tip: 'Вечером вместо сладкого: белок и кальций.' },
 	// potassium
 	{ name: 'Картофель печёный', portion: 'шт средняя', icon: 'carrot', tip: 'Печёный в кожуре — калий для давления, без соли.', meals: MAIN },
 	{ name: 'Батат печёный', portion: 'шт', icon: 'carrot', tip: 'Сладкий сам по себе: 25 минут в духовке.', meals: MAIN },
-	{ name: 'Авокадо', portion: 'половина', icon: 'leaf', tip: 'Пол-авокадо на хлеб вместо масла.' },
+	{ name: 'Авокадо', portion: 'половина', icon: 'leaf', tip: 'Пол-авокадо на хлеб вместо масла или сыра.', good: ['mufa'] },
 	{ name: 'Банан', portion: 'шт', icon: 'banana', tip: 'Калий для давления — к чаю вместо печенья.', sweet: true },
 	// instead of the sweet
 	{ name: 'Финики с орехами', portion: '2 финика и 2 ореха', icon: 'candy', tip: 'Сладко, но с клетчаткой — и без сахара сверху.', sweet: true },
-	{ name: 'Греческий йогурт с ягодами', portion: 'баночка', icon: 'cherry', tip: 'Сладость ягод и белок — сытость надолго.', sweet: true },
-	{ name: 'Яблоко с тхиной', portion: 'порция', icon: 'apple', tip: 'Дольками, макать в тхину: хрустит, сладко, сытно.', sweet: true },
+	{ name: 'Греческий йогурт с ягодами', portion: 'баночка', icon: 'cherry', tip: 'Сладость ягод и белок — сытость надолго.', sweet: true, good: ['berry'] },
+	{ name: 'Яблоко с тхиной', portion: 'порция', icon: 'apple', tip: 'Дольками, макать в тхину: хрустит, сладко, сытно.', sweet: true, good: ['mufa'] },
 	{ name: 'Виноград', portion: 'стакан', icon: 'grape', tip: 'Замороженный — как конфеты, и ешь медленнее.', sweet: true },
 	{ name: 'Шоколад тёмный', portion: 'долька', amount: 2, icon: 'candy', tip: 'Две дольки 70% к чаю — вместо плитки.', sweet: true },
 	{ name: 'Попкорн', portion: 'стакан', amount: 3, icon: 'wheat', tip: 'Без масла: большая миска, мало калорий.', sweet: true },
 	{ name: 'Груша', portion: 'шт', icon: 'apple', tip: 'Сладкая, и 6 г клетчатки в одной.', sweet: true },
-	{ name: 'Малина', portion: 'стакан', icon: 'cherry', tip: 'Замороженная — к чаю или в йогурт.', sweet: true },
-	{ name: 'Мандарин', portion: 'шт', amount: 2, icon: 'citrus', tip: 'Два мандарина — витамин C и сладость.', sweet: true },
+	{ name: 'Малина', portion: 'стакан', icon: 'cherry', tip: 'Замороженная — к чаю или в йогурт.', sweet: true, good: ['berry'] },
+	{ name: 'Мандарин', portion: 'шт', amount: 2, icon: 'citrus', tip: 'Два клементина (קלמנטינות) — десерт вместо суфганийот: витамин C и сладость.', sweet: true },
+	{ name: 'Чай каркаде', portion: 'чашка', icon: 'cup', tip: 'Кислый красный чай (תה היביסקוס) — горячий или холодный; две-три чашки в день немного снижают давление. Вечером вместо сладкого.', sweet: true, good: ['hibiscus'] },
 	{ name: 'Яблоко', portion: 'шт', icon: 'apple', tip: 'С кожурой — в ней клетчатка.', sweet: true },
 	{ name: 'Киви', portion: 'шт', amount: 2, icon: 'citrus', tip: 'Два киви — витамин C на день.', sweet: true }
 ];
@@ -127,9 +164,11 @@ export interface AdviceInput {
 	targets: Targets;
 	recent: Recent[];
 	foodOf: (ref: string) => FoodView | null;
+	/** what was written in the 7 days up to the date: fish twice a week */
+	week: { date: DateStr; ref: string; name: string }[];
 }
 
-type Candidate = AdviceItem & { per100: Nutrients; produce: boolean; meals?: Meal[]; sweet: boolean; times: number };
+type Candidate = AdviceItem & { per100: Nutrients; produce: boolean; meals?: Meal[]; sweet: boolean; times: number; good: Good[] };
 
 /** the everyday foods that are vegetables or fruit count towards «овощи и фрукты» */
 const isProduce = (group: string | null) => group === 'Овощи' || group === 'Фрукты и ягоды';
@@ -157,13 +196,14 @@ function candidates(x: AdviceInput): Candidate[] {
 			produce: isProduce(f.group),
 			sweet: false,
 			times: 0,
+			good: [],
 			...extra
 		};
 	};
 	for (const i of IDEAS) {
-		const f = byName.get(i.name);
-		const view = f && x.foodOf(f.ref);
-		const c = view && make(view, i.amount ?? 1, i.portion, i.tip, i.icon, { meals: i.meals, sweet: !!i.sweet });
+		const ref = i.ref ?? (i.name ? byName.get(i.name)?.ref : undefined);
+		const view = ref ? x.foodOf(ref) : null;
+		const c = view && make(view, i.amount ?? 1, i.portion, i.tip, i.icon, { meals: i.meals, sweet: !!i.sweet, good: i.good ?? [], ...(i.label ? { name: i.label } : {}) });
 		if (c) out.set(c.ref, c);
 	}
 	// what the owner eats often is an idea too: the advice learns his own food
@@ -212,6 +252,99 @@ function topOf(k: Lack | 'sug', x: AdviceInput): AdviceStat['top'] {
 		.map(([name, value]) => ({ name, value: Math.round(value * 10) / 10 }));
 }
 
+/** a food for an aim, per its portion: what its nutrients do, what it does beyond them, its calories */
+function aimScore(aim: Aim, c: Candidate): number {
+	const a = (k: keyof Nutrients) => ((c.per100[k] ?? 0) * c.grams) / 100;
+	const fib = Math.min(a('fib'), 8);
+	let s: number;
+	if (aim === 'bp') {
+		// DASH: potassium, magnesium, calcium, fibre — and, most of all, little sodium
+		s = a('k') / 1000 + a('mg') / 100 + a('ca') / 600 + fib / 10 - a('na') / 400;
+	} else if (aim === 'vessels') {
+		// fibre; saturated fat counts against, but not in fish, nuts, olive oil, avocado — their fats are the good ones
+		s = fib / 6 - a('na') / 1500 - (c.good.includes('omega3') || c.good.includes('mufa') ? 0 : a('sat') / 4);
+	} else {
+		// slow sugar: fibre and protein for it, sugar and starch against (whole fruit's sugar counts less)
+		const starch = Math.max(0, a('c') - a('fib') - a('sug'));
+		s = fib / 6 + a('p') / 25 - (c.produce ? a('sug') / 40 : a('sug') / 8) - (c.good.includes('legume') ? 0 : starch / 60);
+	}
+	for (const g of c.good) s += GOOD[g].aims[aim] ?? 0;
+	return s - c.kcal / 1500;
+}
+
+/** what an idea gives an aim, in words: «нитраты · +420 мг калия» */
+function aimGains(aim: Aim, c: Candidate): AdviceItem['gains'] {
+	const a = (k: keyof Nutrients) => ((c.per100[k] ?? 0) * c.grams) / 100;
+	const out: AdviceItem['gains'] = [];
+	const add = (key: string, value: number, min: number, text: string) => value >= min && out.push({ key, value, text });
+	if (aim === 'bp') {
+		add('k', a('k'), 150, `+${fmt(a('k'))} мг калия`);
+		add('mg', a('mg'), 40, `+${fmt(a('mg'))} мг магния`);
+	} else {
+		add('fib', a('fib'), 1.5, gainText('fib', a('fib')));
+		if (aim === 'sugar') add('p', a('p'), 5, gainText('p', a('p')));
+	}
+	for (const g of c.good) if (GOOD[g].aims[aim]) out.unshift({ key: g, value: 1, text: GOOD[g].text });
+	return out.slice(0, 3);
+}
+
+const NITRATE = /свёкл|свекл|рукол|руккол|шпинат|сельдер|мангольд|סלק|רוקט|תרד|סלרי|arugula|spinach|beet/i;
+const FISH = /лосос|сёмг|семг|скумбр|сардин|сельд|форел|тунец|треск|рыб|דג|סלמון|מקרל|סרדין|טונה|פורל|הרינג|salmon|tuna|sardine|mackerel|fish/i;
+const greensOf = (x: AdviceInput) => x.entries.filter((e) => NITRATE.test(e.name)).length;
+const fishDaysOf = (x: AdviceInput) => new Set(x.week.filter((e) => FISH.test(e.name)).map((e) => e.date)).size;
+const MG_DAILY = NUTRIENTS.find((n) => n.key === 'mg')?.daily ?? 400;
+
+/** an aim's day: the few numbers that matter for it, each against its limit or target */
+function checksOf(aim: Aim, x: AdviceInput): AdviceCheck[] {
+	const t = x.targets;
+	const tot = x.totals;
+	const line = (label: string, value: number, target: number, unit: string, limit: boolean, digits: number, note?: string): AdviceCheck => ({
+		label,
+		value: Math.round(value * 10 ** digits) / 10 ** digits,
+		target: Math.round(target * 10 ** digits) / 10 ** digits,
+		unit,
+		limit,
+		digits,
+		state: limit ? (value <= target * 0.8 ? 'good' : value <= target ? 'near' : 'over') : value >= target * 0.9 ? 'good' : value >= target * 0.5 ? 'near' : 'low',
+		...(note ? { note } : {})
+	});
+	if (aim === 'bp') {
+		const greens = greensOf(x);
+		return [
+			line('Соль', saltG(tot.na ?? 0) ?? 0, saltG(t.na) ?? 5, 'г', true, 1),
+			line('Калий', tot.k ?? 0, t.k, 'мг', false, 0),
+			line('Магний', tot.mg ?? 0, MG_DAILY, 'мг', false, 0),
+			line('Зелень и свёкла', greens, 1, 'порц.', false, 0, 'рукола, шпинат, свёкла — нитраты')
+		];
+	}
+	if (aim === 'vessels') {
+		const fishDays = fishDaysOf(x);
+		return [
+			line('Насыщенные жиры', tot.sat ?? 0, ((t.kcal ?? 2000) * 0.1) / 9, 'г', true, 0, 'меньше 10% калорий'),
+			line('Клетчатка', tot.fib ?? 0, t.fib, 'г', false, 0),
+			line('Рыба', fishDays, 2, 'дн.', false, 0, 'за 7 дней'),
+			line('Овощи и фрукты', x.produceG, PRODUCE_G, 'г', false, 0)
+		];
+	}
+	// free sugar: not of whole fruit and vegetables, not of plain milk
+	const free = x.entries.reduce((n, e) => {
+		const f = x.foodOf(e.ref);
+		const natural = f?.kind === 'produce' || (f?.group === 'Яйца и молочное' && !e.tags?.includes('sweet'));
+		return n + (natural ? 0 : (e.sug ?? 0));
+	}, 0);
+	return [
+		line('Сахар добавленный', free, 25, 'г', true, 0, 'кроме фруктов и молока'),
+		line('Клетчатка', tot.fib ?? 0, t.fib, 'г', false, 0),
+		line('Белок', tot.p ?? 0, t.p ?? 60, 'г', false, 0)
+	];
+}
+
+const AIM_TITLE: Record<Aim, string> = {
+	bp: 'Для давления: меньше соли, больше калия и зелени',
+	vessels: 'Для сосудов: рыба, бобовые, овёс, оливковое масло, орехи',
+	sugar: 'Для сахара: клетчатка и белок, меньше сладкого и белой муки'
+};
+
 /** less than this is not worth a word */
 const MIN_GAIN: Record<Lack, number> = { fib: 1.5, p: 5, k: 150, produce: 80 };
 const gainText = (k: Lack, v: number) => `+${fmt(v, k === 'k' || k === 'produce' || v >= 10 ? 0 : 1)} ${LACKS[k].unit} ${LACKS[k].of}`;
@@ -224,7 +357,10 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 	const learned = new Map(db.select().from(foodAdvice).all().map((r) => [r.ref, r]));
 	const eaten = new Set(x.entries.map((e) => e.ref));
 	const focus = GOAL_LACK[goal];
+	const aim = isAim(goal) ? goal : null;
 	const light = left !== null && left < 150;
+	const fishDays = fishDaysOf(x);
+	const greens = greensOf(x);
 
 	const scored = candidates(x).flatMap((c) => {
 		const l = learned.get(c.ref);
@@ -234,7 +370,14 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 		if (goal === 'sweet') {
 			// sweet, but with fibre or protein and few calories
 			const sugar = ((c.per100.sug ?? 0) * c.grams) / 100;
-			s = 1 + Math.min(sugar, 15) / 25 + gainOf('fib', c) / 6 + gainOf('p', c) / 15 - c.kcal / 250;
+			s = 1 + Math.min(sugar, 15) / 25 + gainOf('fib', c) / 6 + gainOf('p', c) / 15 - c.kcal / 250 + 0.3 * Math.max(0, aimScore('bp', c));
+			// in the evening, a cup of tea first
+			if (x.hour >= 18 && c.good.includes('hibiscus')) s += 1.5;
+		} else if (aim) {
+			// the aim first; what the day lacks tips the balance — no fish this week brings the fish up
+			s = aimScore(aim, c) + (aim === 'vessels' && fishDays < 2 && c.good.includes('omega3') ? 0.6 : 0) + (aim === 'bp' && !greens && c.good.includes('nitrate') ? 0.6 : 0);
+			if (s < 0.15) return [];
+			for (const lk of lacks) s += (0.1 * Math.min(gainOf(lk.k, c), lk.missing)) / lk.target;
 		} else if (focus) {
 			// the nutrient asked for first; the others only tip the balance
 			if (gainOf(focus, c) < MIN_GAIN[focus]) return [];
@@ -244,6 +387,8 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 			for (const lk of lacks) s += (LACKS[lk.k].w * lk.share * Math.min(gainOf(lk.k, c), lk.missing)) / lk.target;
 			// nothing lacks: something light and good
 			if (!lacks.length) s = 0.2 + (gainOf('fib', c) + gainOf('p', c) / 3) / 30;
+			// the owner's aims — pressure, vessels, sugar — weigh every pick
+			s += 0.1 * (aimScore('bp', c) + aimScore('vessels', c) + aimScore('sugar', c));
 		}
 		if (s <= 0) return [];
 		// what fits the calories left; when they are spent, only the near-free
@@ -263,27 +408,32 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 	const picked: typeof scored = [];
 	const rest = [...scored];
 	while (picked.length < limit && rest.length) {
-		const alike = (c: Candidate) => picked.filter((p) => p.c.icon === c.icon).length;
+		const alike = (c: Candidate) => Math.min(2, picked.filter((p) => p.c.icon === c.icon).length);
 		rest.sort((a, b) => b.s * 0.55 ** alike(b.c) - a.s * 0.55 ** alike(a.c));
 		picked.push(rest.shift()!);
 	}
 	const items = picked
 		.map(({ c }) => {
+			const { per100: _, produce: __, meals: ___, sweet: ____, times: _____, good: ______, ...item } = c;
+			if (aim) return { ...item, gains: aimGains(aim, c) };
 			const keys: Lack[] = focus ? [focus, ...(['fib', 'p', 'k'] as Lack[]).filter((k) => k !== focus)] : ['fib', 'p', 'k', 'produce'];
 			const gains = keys
 				.map((k) => ({ key: k, value: gainOf(k, c) }))
 				.filter((g) => g.value >= MIN_GAIN[g.key])
 				.slice(0, 2)
 				.map((g) => ({ ...g, text: gainText(g.key, g.value) }));
-			const { per100: _, produce: __, meals: ___, sweet: ____, times: _____, ...item } = c;
-			return { ...item, gains };
+			const extra = c.good.slice(0, gains.length < 2 ? 1 : 0).map((g) => ({ key: g, value: 1, text: GOOD[g].text }));
+			return { ...item, gains: [...gains, ...extra] };
 		});
 
 	const lackChips = lacks.slice(0, 3).map((l) => ({ goal: LACKS[l.k].goal, text: `${LACKS[l.k].label} −${fmt(l.missing, l.k === 'k' || l.k === 'produce' || l.missing >= 10 ? 0 : 1)} ${LACKS[l.k].unit}` }));
 	let title: string;
 	let note: string | null = null;
 	let stat: AdviceStat | null = null;
-	if (goal === 'sweet') {
+	if (aim) {
+		title = AIM_TITLE[aim];
+		note = left === null ? null : left > 0 ? `Осталось ${fmt(left)} ккал — подбор с их учётом.` : 'Норма калорий набрана — сверху то, что почти без калорий.';
+	} else if (goal === 'sweet') {
 		title = 'Хочется сладкого?';
 		note =
 			x.hour >= 18
@@ -306,7 +456,7 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 		title = `Осталось ${fmt(left)} ккал`;
 		note = lacks.length ? `Не хватает ${lacks.map((l) => LACKS[l.k].of).join(', ')} — вот что это закроет:` : 'Всего хватает — вот лёгкое и полезное:';
 	}
-	return { goal, title, note, left, lacks: lackChips, stat, items };
+	return { goal, title, note, left, lacks: lackChips, stat, checks: aim ? checksOf(aim, x) : [], items };
 }
 
 /** taken from the advice: offered more */

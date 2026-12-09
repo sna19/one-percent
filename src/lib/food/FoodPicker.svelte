@@ -20,7 +20,7 @@
 	import QuickAdd from './QuickAdd.svelte';
 	import FoodTags from './FoodTags.svelte';
 	import MealPicker from './MealPicker.svelte';
-	import SweetSwap from './SweetSwap.svelte';
+	import FoodSwap from './FoodSwap.svelte';
 	import { amountText, fmt, iso, MEALS, type Meal, type QuickFood, type Recent, type Tag } from '#lib/food.js';
 	import type { DateStr } from '#lib/dates.js';
 
@@ -30,7 +30,7 @@
 	 * catalog; a tap on a food asks how much. «Калории» writes a number without a food (a restaurant, a guess),
 	 * «Новый продукт» — from a label, typed or photographed (the camera beside the search: a food not in the bank is
 	 * one photo away). Hebrew names find the everyday foods too. The sheet stays open for the next food of the meal.
-	 * A sweet food (or a salty, fatty snack) brings up lighter ones beside it — before it is written, and after a
+	 * A sweet food, a salty one, a fatty snack brings up better ones beside it — before it is written, and after a
 	 * one-tap «+», with «Отменить» for it.
 	 */
 	interface Props {
@@ -56,10 +56,17 @@
 	let all = $state<FoodView[]>(everydayCache ?? []);
 	let chosen = $state<{ food: FoodView; amount?: number; portion?: string } | null>(null);
 	let added = $state<string | null>(null);
-	/** the last one-tap write, while it can be taken back; `tempting` — lighter ones are shown beside it */
-	let last = $state<{ id: number; ref: string; tags: Tag[] } | null>(null);
-	/** sweet anywhere; salty or fatty only as a snack — bread and cheese at breakfast are not a fall */
-	const tempting = (tags: Tag[], m: Meal) => tags.includes('sweet') || (m === 'snack' && (tags.includes('salty') || tags.includes('fatty')));
+	/** the last one-tap write, while it can be taken back, and what to offer instead of it */
+	let last = $state<{ id: number; ref: string; swap: Swap | null } | null>(null);
+	type Swap = 'sweet' | 'bp' | 'now';
+	/**
+	 * What to offer instead: sweet anywhere → «Сладкое»; salty as a snack, or a portion with a fifth of the day's salt
+	 * (pickles, olives) → «Давление»; a fatty snack → what the day lacks. Bread and cheese at breakfast are not a fall.
+	 */
+	const swapOf = (tags: Tag[], m: Meal, naPortion: number | null): Swap | null =>
+		tags.includes('sweet') ? 'sweet' : tags.includes('salty') && (m === 'snack' || (naPortion ?? 0) >= 400) ? 'bp' : m === 'snack' && tags.includes('fatty') ? 'now' : null;
+	/** sodium of a food's usual portion */
+	const naOf = (f: FoodView) => ((f.per100.na ?? 0) * (f.portions[0]?.grams ?? 100)) / 100;
 	let error = $state<string | null>(null);
 	let editCustom = $state<FoodView | null>(null);
 	/** a new food: from a label photo, or named by the words searched */
@@ -113,17 +120,17 @@
 	async function addRecent(r: Recent) {
 		const x = await post({ action: 'add', meal, ref: r.ref, amount: r.amount, portion: r.portion });
 		error = x.error;
-		if (!error) wrote(`${r.name} · ${fmt(r.kcal)} ккал`, x.id, r.ref, r.tags);
+		if (!error) wrote(`${r.name} · ${fmt(r.kcal)} ккал`, x.id, r.ref, swapOf(r.tags, meal, null));
 	}
 	async function addFood(f: FoodView) {
 		const p = f.portions[0];
 		const x = await post({ action: 'add', meal, ref: f.ref, amount: p ? 1 : 100, portion: p?.label ?? '' });
 		error = x.error;
-		if (!error) wrote(`${f.name} · ${fmt(((f.per100.kcal ?? 0) * (p?.grams ?? 100)) / 100)} ккал`, x.id, f.ref, f.tags);
+		if (!error) wrote(`${f.name} · ${fmt(((f.per100.kcal ?? 0) * (p?.grams ?? 100)) / 100)} ккал`, x.id, f.ref, swapOf(f.tags, meal, naOf(f)));
 	}
-	function wrote(text: string, id: number | undefined, ref: string, tags: Tag[]) {
+	function wrote(text: string, id: number | undefined, ref: string, swap: Swap | null) {
 		added = text;
-		last = id ? { id, ref, tags } : null;
+		last = id ? { id, ref, swap } : null;
 	}
 	async function undo() {
 		if (!last) return;
@@ -179,7 +186,8 @@
 				return e;
 			}}
 		/>
-		{#if tempting(chosen.food.tags, meal)}<SweetSwap food={chosen.food} {meal} {date} {today} {post} />{/if}
+		{@const swap = swapOf(chosen.food.tags, meal, naOf(chosen.food))}
+		{#if swap}<FoodSwap food={chosen.food} goal={swap} {meal} {date} {today} {post} />{/if}
 	{:else if view === 'quick'}
 		<QuickForm
 			{meal}
@@ -237,7 +245,7 @@
 				</p>
 			{/if}
 			{#if error}<p class="err" role="alert">{error}</p>{/if}
-			{#if last && tempting(last.tags, meal)}<SweetSwap food={last} {meal} {date} {today} {post} />{/if}
+			{#if last?.swap}<FoodSwap food={last} goal={last.swap} {meal} {date} {today} {post} />{/if}
 		</div>
 
 		{#if found !== null}

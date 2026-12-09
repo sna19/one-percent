@@ -146,4 +146,38 @@ describe('food diary', () => {
 		expect(searchFoods(db, 'קולרבי')[0].name).toBe('Кольраби');
 		expect(searchFoods(db, 'фенхель')[0].name).toBe('Фенхель');
 	});
+	it('the mentor\'s aims: pressure, vessels, sugar — the day against each, the ideas for it', () => {
+		const { db } = openDb(':memory:');
+		saveProfile(db, { sex: 'm', birthYear: 1980, heightCm: 180, activity: 1.375, goalKg: 85, paceKg: 0.5 });
+		setWeight(db, '2026-12-09', 110);
+		const add = (q: string, portion: string, amount = 1, date = '2026-12-09') => addEntry(db, { date, meal: 'lunch', ref: searchFoods(db, q)[0].ref, amount, portion });
+		add('хлеб белый', 'ломтик', 3);
+		add('сыр жёлтый', 'ломтик', 2);
+		add('печенье', 'шт', 4);
+		add('мандарин', 'шт', 2);
+		// pressure: salt against its limit; no greens today — rocket, spinach, beetroot come first
+		const bp = adviceFor(db, '2026-12-09', '2026-12-09', 13, 'bp', 8);
+		expect(bp.checks.map((c) => c.label)).toEqual(['Соль', 'Калий', 'Магний', 'Зелень и свёкла']);
+		expect(bp.checks[0]).toMatchObject({ limit: true, unit: 'г' });
+		expect(bp.checks[3]).toMatchObject({ value: 0, state: 'low' });
+		expect(bp.items.slice(0, 3).every((i) => i.gains.some((g) => g.text === 'нитраты'))).toBe(true);
+		for (const i of bp.items) expect(i.tags).not.toContain('salty');
+		// vessels: no fish this week — the oily fish come up; fish two days ago counts
+		const v = adviceFor(db, '2026-12-09', '2026-12-09', 13, 'vessels', 6);
+		expect(v.items.some((i) => i.gains.some((g) => g.text === 'омега-3'))).toBe(true);
+		expect(v.checks.find((c) => c.label === 'Рыба')).toMatchObject({ value: 0, target: 2 });
+		add('скумбрия', 'филе', 1, '2026-12-07');
+		expect(adviceFor(db, '2026-12-09', '2026-12-09', 13, 'vessels', 6).checks.find((c) => c.label === 'Рыба')!.value).toBe(1);
+		// sugar: the cookies' sugar counts, the tangerines' does not
+		const sg = adviceFor(db, '2026-12-09', '2026-12-09', 8, 'sugar', 6);
+		const free = sg.checks.find((c) => c.label === 'Сахар добавленный')!;
+		const all = dayData(db, '2026-12-09', '2026-12-09').totals.sug!;
+		expect(free.value).toBeGreaterThan(5);
+		expect(free.value).toBeLessThan(all - 10);
+		for (const i of sg.items) expect(i.tags).not.toContain('sweet');
+		// Israeli foods from the Ministry's bank are ideas too, under a Russian name
+		const pro = adviceFor(db, '2026-12-09', '2026-12-09', 13, 'protein', 20);
+		expect(pro.items.map((i) => i.name)).toContain('Творог без соли');
+	});
 });
+

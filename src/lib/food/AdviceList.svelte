@@ -16,10 +16,11 @@
 	import Banana from '@lucide/svelte/icons/banana';
 	import Candy from '@lucide/svelte/icons/candy';
 	import Soup from '@lucide/svelte/icons/soup';
+	import Coffee from '@lucide/svelte/icons/coffee';
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import Check from '@lucide/svelte/icons/check';
-	import { amountText, fmt, MEALS, type AdviceItem, type Meal } from '#lib/food.js';
+	import { amountText, fmt, isoRuns, MEALS, type AdviceItem, type Meal } from '#lib/food.js';
 	import FoodTags from './FoodTags.svelte';
 
 	/**
@@ -36,7 +37,7 @@
 	}
 	let { items, meal, post, onchange }: Props = $props();
 
-	const ICON = { carrot: Carrot, apple: Apple, salad: Salad, bean: Bean, egg: Egg, fish: Fish, milk: Milk, nut: Nut, wheat: Wheat, cherry: Cherry, citrus: Citrus, grape: Grape, leaf: Leaf, drumstick: Drumstick, banana: Banana, candy: Candy, soup: Soup };
+	const ICON = { carrot: Carrot, apple: Apple, salad: Salad, bean: Bean, egg: Egg, fish: Fish, milk: Milk, nut: Nut, wheat: Wheat, cherry: Cherry, citrus: Citrus, grape: Grape, leaf: Leaf, drumstick: Drumstick, banana: Banana, candy: Candy, soup: Soup, cup: Coffee };
 	const mealName = $derived(MEALS.find((x) => x.key === meal)!.label.toLowerCase());
 
 	let done = $state<{ id: number; text: string } | null>(null);
@@ -84,7 +85,7 @@
 				</div>
 				<small class="amt">{amountText(i.amount, i.portion, i.grams)}{#if i.mine}{' · '}<span class="mine">ваше</span>{/if}</small>
 				{#if i.gains.length}<p class="gains">{i.gains.map((g) => g.text).join(' · ')}</p>{/if}
-				<p class="tip">{i.tip}</p>
+				<p class="tip">{isoRuns(i.tip)}</p>
 				<FoodTags tags={i.tags.filter((t) => t === 'salty' || t === 'sweet' || t === 'fatty')} />
 			</div>
 			<div class="acts">

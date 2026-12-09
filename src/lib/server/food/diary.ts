@@ -387,7 +387,12 @@ export function bodyOf(db: Db, date: DateStr, today: DateStr): Body & { points: 
 
 /** what «Что съесть» needs of a day */
 function adviceInput(db: Db, date: DateStr, today: DateStr, hour: number, entries = entriesOf(db, date), recent = recentFoods(db, today)): AdviceInput {
-	return { date, today, hour, entries, totals: sum(entries), produceG: produceG(entries), targets: bodyOf(db, date, today).targets, recent, foodOf: (ref) => foodOf(db, ref) };
+	const week = db
+		.select({ date: foodLog.date, ref: foodLog.ref, name: foodLog.name })
+		.from(foodLog)
+		.where(and(gte(foodLog.date, addDays(date, -6)), lte(foodLog.date, date)))
+		.all();
+	return { date, today, hour, entries, totals: sum(entries), produceG: produceG(entries), targets: bodyOf(db, date, today).targets, recent, foodOf: (ref) => foodOf(db, ref), week };
 }
 
 /** «Что съесть» for a goal: the sheet's list */

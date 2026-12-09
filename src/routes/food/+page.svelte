@@ -19,7 +19,7 @@
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
-	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, type AdviceGoal, type DayData, type Entry, type Meal } from '#lib/food.js';
+	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, type AdviceGoal, type AdviceView, type DayData, type Entry, type Meal } from '#lib/food.js';
 
 	/**
 	 * «Питание» (owner 9.12.2026: «только когда записываются калории — есть контроль»). The day: what is left of the
@@ -33,7 +33,7 @@
 	let error = $state<string | null>(null);
 	let picker = $state<Meal | null>(null);
 	/** «Что съесть» open on this goal */
-	let adviceGoal = $state<AdviceGoal | null>(null);
+	let adviceGoal = $state<AdviceView | null>(null);
 	let editing = $state<Entry | null>(null);
 	let copied = $state<string | null>(null);
 	let kgText = $state('');
@@ -271,7 +271,7 @@
 	<FoodPicker meal={picker} date={day} {today} recent={data.recent} quick={data.quick} custom={data.custom} {post} onclose={() => (picker = null)} />
 {/if}
 {#if adviceGoal}
-	<AdviceSheet goal={adviceGoal} date={day} {today} {post} onclose={() => (adviceGoal = null)} />
+	<AdviceSheet open={adviceGoal} date={day} {today} {post} onclose={() => (adviceGoal = null)} />
 {/if}
 {#if editing}
 	<EntrySheet entry={editing} {post} onclose={() => (editing = null)} />
