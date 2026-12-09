@@ -26,6 +26,9 @@
 	import Stethoscope from '@lucide/svelte/icons/stethoscope';
 	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import Camera from '@lucide/svelte/icons/camera';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Candy from '@lucide/svelte/icons/candy';
+	import X from '@lucide/svelte/icons/x';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -59,7 +62,10 @@
 		'badge-check': BadgeCheck,
 		stethoscope: Stethoscope,
 		'heart-pulse': HeartPulse,
-		camera: Camera
+		camera: Camera,
+		sparkles: Sparkles,
+		candy: Candy,
+		x: X
 	};
 	const Icon = $derived(MAP[name]);
 </script>

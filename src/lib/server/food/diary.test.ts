@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../db.js';
-import { addEntry, copyMeal, dayData, deleteEntry, quickAdd, recentFoods, saveCustom, saveProfile, searchFoods, setWeight, updateEntry } from './diary.js';
+import { addEntry, adviceFor, copyMeal, dayData, deleteEntry, quickAdd, recentFoods, saveCustom, saveProfile, searchFoods, setWeight, updateEntry } from './diary.js';
 import { searchCatalog } from './catalog.js';
+import { adviceSkipped, adviceTaken } from './advice.js';
 
 describe('food diary', () => {
 	it('finds everyday foods in Russian first, and USDA by English words', () => {
@@ -102,5 +103,44 @@ describe('food diary', () => {
 		expect(b.dayKg).toBe(110);
 		expect(() => setWeight(db, '2026-12-09', 5)).toThrow(/Вес/);
 		expect(() => saveProfile(db, { heightCm: 20 })).toThrow();
+	});
+	it('«Что съесть»: ideas for what the day lacks, within the calories left; learns from «+» and «×»', () => {
+		const { db } = openDb(':memory:');
+		saveProfile(db, { sex: 'm', birthYear: 1980, heightCm: 180, activity: 1.375, goalKg: 85, paceKg: 0.5 });
+		setWeight(db, '2026-12-09', 110);
+		const add = (q: string, portion: string, amount = 1, meal = 'lunch') => addEntry(db, { date: '2026-12-09', meal, ref: searchFoods(db, q)[0].ref, amount, portion });
+		add('хлеб белый', 'ломтик', 3, 'breakfast');
+		add('рис варёный', 'стакан');
+		add('шницель', 'шт');
+		// only for today, and only when the hour is known
+		expect(dayData(db, '2026-12-09', '2026-12-09').advice).toBeNull();
+		expect(dayData(db, '2026-12-08', '2026-12-09', 19).advice).toBeNull();
+		const a = dayData(db, '2026-12-09', '2026-12-09', 19).advice!;
+		expect(a.title).toMatch(/^Осталось \d[\d\s]* ккал$/);
+		expect(a.items).toHaveLength(3);
+		expect(a.lacks.map((l) => l.goal)).toContain('fiber');
+		const left = 2200 - dayData(db, '2026-12-09', '2026-12-09').totals.kcal!;
+		for (const i of a.items) expect(i.kcal).toBeLessThan(left);
+		// protein: the protein foods lead, each brings a real gain
+		const p = adviceFor(db, '2026-12-09', '2026-12-09', 19, 'protein', 6);
+		for (const i of p.items) expect(i.gains[0]).toMatchObject({ key: 'p' });
+		expect(p.items[0].gains[0].value).toBeGreaterThanOrEqual(10);
+		// sweet: only sweet things, lighter than a dessert
+		const sw = adviceFor(db, '2026-12-09', '2026-12-09', 21, 'sweet', 8);
+		expect(sw.items.length).toBeGreaterThan(2);
+		for (const i of sw.items) expect(i.kcal).toBeLessThan(300);
+		expect(sw.note).toMatch(/вод|чай/);
+		// «×» puts an idea off; «+» brings it forward
+		const first = adviceFor(db, '2026-12-09', '2026-12-09', 19, 'fiber', 10);
+		adviceSkipped(db, first.items[0].ref, '2026-12-09');
+		const after = adviceFor(db, '2026-12-09', '2026-12-09', 19, 'fiber', 10);
+		expect(after.items.map((i) => i.ref)).not.toContain(first.items[0].ref);
+		const low = after.items.at(-1)!;
+		for (let n = 0; n < 6; n++) adviceTaken(db, low.ref);
+		const taught = adviceFor(db, '2026-12-09', '2026-12-09', 19, 'fiber', 10).items.map((i) => i.ref);
+		expect(taught.indexOf(low.ref)).toBeLessThan(after.items.length - 1);
+		// the owner's own ideas are in the bank, in Russian and Hebrew
+		expect(searchFoods(db, 'קולרבי')[0].name).toBe('Кольраби');
+		expect(searchFoods(db, 'фенхель')[0].name).toBe('Фенхель');
 	});
 });

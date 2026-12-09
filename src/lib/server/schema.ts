@@ -423,3 +423,16 @@ export const foodProfile = sqliteTable('food_profile', {
 	kcalOverride: integer('kcal_override'),
 	updatedAt: createdAt()
 });
+
+/**
+ * «Что съесть» learns from the owner: a food taken from the advice comes up more, one put off («не сейчас») rests a
+ * few days and, put off again and again, comes up less. One row a food (its ref).
+ */
+export const foodAdvice = sqliteTable('food_advice', {
+	ref: text('ref').primaryKey(),
+	taken: integer('taken').notNull().default(0),
+	skipped: integer('skipped').notNull().default(0),
+	/** not offered before this day */
+	restUntil: text('rest_until'),
+	updatedAt: createdAt()
+});

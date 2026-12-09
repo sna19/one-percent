@@ -13,10 +13,13 @@
 	import EntrySheet from '#lib/food/EntrySheet.svelte';
 	import QuickAdd from '#lib/food/QuickAdd.svelte';
 	import FoodTags from '#lib/food/FoodTags.svelte';
+	import AdviceCard from '#lib/food/AdviceCard.svelte';
+	import AdviceSheet from '#lib/food/AdviceSheet.svelte';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
-	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, type DayData, type Entry, type Meal } from '#lib/food.js';
+	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, type AdviceGoal, type DayData, type Entry, type Meal } from '#lib/food.js';
 
 	/**
 	 * «Питание» (owner 9.12.2026: «только когда записываются калории — есть контроль»). The day: what is left of the
@@ -29,6 +32,8 @@
 	let data = $state<DayData | null>(null);
 	let error = $state<string | null>(null);
 	let picker = $state<Meal | null>(null);
+	/** «Что съесть» open on this goal */
+	let adviceGoal = $state<AdviceGoal | null>(null);
 	let editing = $state<Entry | null>(null);
 	let copied = $state<string | null>(null);
 	let kgText = $state('');
@@ -49,7 +54,7 @@
 	});
 
 	async function load() {
-		const r = await fetch(`/api/food?date=${day}&today=${today}`).catch(() => undefined);
+		const r = await fetch(`/api/food?date=${day}&today=${today}&hour=${new Date().getHours()}`).catch(() => undefined);
 		if (!r?.ok) return void (error = 'Дневник не загрузился: нет связи с сервером');
 		set(await r.json());
 		error = null;
@@ -59,7 +64,7 @@
 		kgText = d.body.dayKg === null ? '' : String(d.body.dayKg).replace('.', ',');
 	}
 	async function post(body: Record<string, unknown>): Promise<{ error: string | null; id?: number }> {
-		const r = await fetch('/api/food', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date: day, today, ...body }) }).catch(() => undefined);
+		const r = await fetch('/api/food', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date: day, today, hour: new Date().getHours(), ...body }) }).catch(() => undefined);
 		if (!r) return { error: 'Не сохранилось: нет связи с сервером' };
 		const j = await r.json().catch(() => null);
 		if (!r.ok) return { error: j?.message ?? 'Не сохранилось' };
@@ -113,12 +118,19 @@
 	</div>
 {/snippet}
 
-{#snippet bar(label: string, value: number | null | undefined, target: number | null | undefined, unit: string, d = 0)}
-	<div class="bar">
-		<span class="bl">{label}</span>
-		<span class="bv num"><b>{fmt(value ?? 0, d)}</b>{#if target} / {fmt(target, d)}{/if} {unit}</span>
-		<span class="track"><span class="fill" style="width: {pct(value, target)}%"></span></span>
-	</div>
+{#snippet barBody(label: string, value: number | null | undefined, target: number | null | undefined, unit: string, d: number, tappable: boolean)}
+	<span class="bl">{label}{#if tappable}<Sparkles size={12} />{/if}</span>
+	<span class="bv num"><b>{fmt(value ?? 0, d)}</b>{#if target} / {fmt(target, d)}{/if} {unit}</span>
+	<span class="track"><span class="fill" style="width: {pct(value, target)}%"></span></span>
+{/snippet}
+
+{#snippet bar(label: string, value: number | null | undefined, target: number | null | undefined, unit: string, d = 0, goal: AdviceGoal | null = null)}
+	{#if goal && day === today}
+		<!-- today a bar opens «Что съесть» for its nutrient -->
+		<button class="bar tap" onclick={() => (adviceGoal = goal)} aria-label="{label}: что съесть">{@render barBody(label, value, target, unit, d, true)}</button>
+	{:else}
+		<div class="bar">{@render barBody(label, value, target, unit, d, false)}</div>
+	{/if}
 {/snippet}
 
 <main>
@@ -156,7 +168,7 @@
 				{#if !t.kcal}<a href="/food/body?from=food" class="setup">Посчитать норму</a>{/if}
 			</div>
 			<div class="macros">
-				{@render bar('Белки', tot.p, t.p, 'г')}
+				{@render bar('Белки', tot.p, t.p, 'г', 0, 'protein')}
 				{@render bar('Жиры', tot.f, t.f, 'г')}
 				{@render bar('Углеводы', tot.c, t.c, 'г')}
 			</div>
@@ -172,10 +184,10 @@
 			<div class="sv num"><b>{fmt(salt, 1)}</b> из {fmt(saltLimit, 1)} г <span class="muted">· натрий {fmt(tot.na)} мг</span></div>
 			<span class="track big"><span class="fill {saltState}" style="width: {Math.min(100, (salt / saltLimit) * 100)}%"></span></span>
 			<div class="pair">
-				{@render bar('Калий', tot.k, t.k, 'мг')}
-				{@render bar('Клетчатка', tot.fib, t.fib, 'г')}
+				{@render bar('Калий', tot.k, t.k, 'мг', 0, 'k')}
+				{@render bar('Клетчатка', tot.fib, t.fib, 'г', 0, 'fiber')}
 			</div>
-			<div class="produce">{@render bar('Овощи и фрукты', data.produceG, PRODUCE_G, 'г')}</div>
+			<div class="produce">{@render bar('Овощи и фрукты', data.produceG, PRODUCE_G, 'г', 0, 'now')}</div>
 			<details class="all">
 				<summary>Все нутриенты и % дневной нормы</summary>
 				<table>
@@ -194,6 +206,10 @@
 				<p class="muted small">Нормы: калий и клетчатка — ВОЗ, натрий — по профилю (ESC 2024: меньше 2 г), остальное — дневные нормы для взрослого. Если у продукта нутриент не измерен, он не считается.</p>
 			</details>
 		</section>
+
+		{#if data.advice}
+			<section class="card" aria-label="Что съесть"><AdviceCard advice={data.advice} {post} onopen={(g) => (adviceGoal = g)} /></section>
+		{/if}
 
 		<button class="addfood" onclick={() => (picker = mealOf(new Date().getHours()))}><Plus size={20} />Добавить еду</button>
 		{#if copied}<p class="note" role="status">{copied}</p>{/if}
@@ -247,7 +263,10 @@
 </main>
 
 {#if picker && data}
-	<FoodPicker meal={picker} recent={data.recent} quick={data.quick} custom={data.custom} {post} onclose={() => (picker = null)} />
+	<FoodPicker meal={picker} date={day} {today} recent={data.recent} quick={data.quick} custom={data.custom} {post} onclose={() => (picker = null)} />
+{/if}
+{#if adviceGoal}
+	<AdviceSheet goal={adviceGoal} date={day} {today} {post} onclose={() => (adviceGoal = null)} />
 {/if}
 {#if editing}
 	<EntrySheet entry={editing} {post} onclose={() => (editing = null)} />
@@ -382,6 +401,21 @@
 		display: grid;
 		gap: 3px;
 		min-width: 0;
+	}
+	/* a bar that opens «Что съесть»: looks the same, answers the tap */
+	.bar.tap {
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.bar.tap .bl :global(svg) {
+		margin-left: 4px;
+		color: var(--ink-amber);
+		vertical-align: -1px;
 	}
 	.bl {
 		font-size: 12px;

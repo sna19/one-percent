@@ -113,6 +113,8 @@
 Орехи и семена|Льняное семя|лён|seeds, flaxseed|ст. ложка=10
 Овощи|Салат израильский|салат овощной,салат из огурцов и помидоров,салат стандартный,овощи|cucumber, with peel, raw*45 + tomatoes, red, ripe, raw, year round average*35 + peppers, sweet, red, raw*15 + onions, raw*5|тарелка=300;миска=150
 Овощи|Овощи тушёные|овощи к обеду,овощи на гарнир,рагу овощное,овощи запечённые|squash, summer, zucchini, includes skin, cooked, boiled, drained, without salt*30 + carrots, cooked, boiled, drained, without salt*25 + peppers, sweet, red, cooked, boiled, drained, without salt*20 + eggplant, cooked, boiled, drained, without salt*25|порция=200
+Овощи|Кольраби|кольраби|kohlrabi, raw|шт=250;соломка (стакан)=135
+Овощи|Фенхель|фенхель|fennel, bulb, raw|шт=234;стакан=87
 Овощи|Огурец|огурцы|cucumber, with peel, raw|шт=200;маленький=100
 Овощи|Помидор|томат,помидоры|tomatoes, red, ripe, raw, year round average|шт=123;черри=17
 Овощи|Перец сладкий|перец болгарский|peppers, sweet, red, raw|шт=119
@@ -194,6 +196,9 @@
 Напитки|Водка|водка,крепкий алкоголь,виски,арак|alcoholic beverage, distilled, all (gin, rum, vodka, whiskey) 80 proof|рюмка=42
 Напитки|Эспрессо|эспрессо|beverages, coffee, brewed, espresso, restaurant-prepared|чашка=30
 Напитки|Протеиновый коктейль|протеин|beverages, protein powder whey based|мерная ложка=32
+Сладкое и снеки|Греческий йогурт с ягодами|йогурт с ягодами|yogurt, greek, plain, nonfat*70 + blueberries, raw*30|баночка=200
+Сладкое и снеки|Яблоко с тхиной|яблоко с арахисовой пастой|apples, raw, with skin*88 + seeds, sesame butter, tahini, from roasted and toasted kernels (most common type)*12|порция=200
+Сладкое и снеки|Финики с орехами|финики с грецким орехом|dates, medjool*60 + nuts, walnuts, english*40|2 финика и 2 ореха=60
 Сладкое и снеки|Шоколад тёмный|горький шоколад|chocolate, dark, 70-85% cacao solids|долька=5;плитка=100
 Сладкое и снеки|Шоколад молочный|шоколад|candies, milk chocolate|долька=5;плитка=100
 Сладкое и снеки|Печенье|печенье|cookies, butter, commercially prepared, enriched|шт=5

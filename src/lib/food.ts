@@ -356,6 +356,57 @@ export interface Body {
 	tdeeData: { tdee: number; days: number } | null;
 }
 
+/** what «Что съесть» picks for: what the day lacks most, or one thing; «sweet» — instead of the sweet */
+export type AdviceGoal = 'now' | 'fiber' | 'protein' | 'k' | 'sweet';
+export const ADVICE_GOALS: { key: AdviceGoal; label: string }[] = [
+	{ key: 'now', label: 'Сейчас' },
+	{ key: 'fiber', label: 'Клетчатка' },
+	{ key: 'protein', label: 'Белок' },
+	{ key: 'k', label: 'Калий' },
+	{ key: 'sweet', label: 'Сладкое' }
+];
+export type AdviceIcon = 'carrot' | 'apple' | 'salad' | 'bean' | 'egg' | 'fish' | 'milk' | 'nut' | 'wheat' | 'cherry' | 'citrus' | 'grape' | 'leaf' | 'drumstick' | 'banana' | 'candy' | 'soup';
+
+/** one idea: a food and how much, what it gives towards the day, and how to eat it */
+export interface AdviceItem {
+	ref: string;
+	name: string;
+	amount: number;
+	portion: string;
+	grams: number;
+	kcal: number;
+	/** what it adds to what is lacking: «+7 г клетчатки» */
+	gains: { key: 'fib' | 'p' | 'k' | 'produce'; value: number; text: string }[];
+	tip: string;
+	icon: AdviceIcon;
+	tags: Tag[];
+	/** eaten often, or taken from the advice before — the owner's own */
+	mine: boolean;
+}
+
+/** a nutrient of the day against its target, and the foods that gave most of it today */
+export interface AdviceStat {
+	key: 'fib' | 'p' | 'k' | 'produce' | 'sug';
+	label: string;
+	value: number;
+	target: number | null;
+	unit: string;
+	top: { name: string; value: number }[];
+}
+
+export interface Advice {
+	goal: AdviceGoal;
+	/** «Осталось 420 ккал · не хватает клетчатки и белка» */
+	title: string;
+	note: string | null;
+	/** kcal left today (null without a target) */
+	left: number | null;
+	/** what lacks, the most first: chips that open the sheet on it */
+	lacks: { goal: AdviceGoal; text: string }[];
+	stat: AdviceStat | null;
+	items: AdviceItem[];
+}
+
 /** a food written with one tap, without a search: the vegetables, a fruit, the dressing */
 export interface QuickFood {
 	ref: string;
@@ -382,6 +433,8 @@ export interface DayData {
 	recent: Recent[];
 	quick: QuickFood[];
 	custom: FoodView[];
+	/** «Что съесть сейчас»: for today only (the hour comes from the phone) */
+	advice: Advice | null;
 }
 
 /**

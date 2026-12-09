@@ -20,7 +20,9 @@
 	import QuickAdd from './QuickAdd.svelte';
 	import FoodTags from './FoodTags.svelte';
 	import MealPicker from './MealPicker.svelte';
-	import { amountText, fmt, iso, MEALS, type Meal, type QuickFood, type Recent } from '#lib/food.js';
+	import SweetSwap from './SweetSwap.svelte';
+	import { amountText, fmt, iso, MEALS, type Meal, type QuickFood, type Recent, type Tag } from '#lib/food.js';
+	import type { DateStr } from '#lib/dates.js';
 
 	/**
 	 * «Добавить еду»: what was eaten before comes first, with «+» that writes it again as last time — the most
@@ -28,16 +30,20 @@
 	 * catalog; a tap on a food asks how much. «Калории» writes a number without a food (a restaurant, a guess),
 	 * «Новый продукт» — from a label, typed or photographed (the camera beside the search: a food not in the bank is
 	 * one photo away). Hebrew names find the everyday foods too. The sheet stays open for the next food of the meal.
+	 * A sweet food (or a salty, fatty snack) brings up lighter ones beside it — before it is written, and after a
+	 * one-tap «+», with «Отменить» for it.
 	 */
 	interface Props {
 		meal: Meal;
+		date: DateStr;
+		today: DateStr;
 		recent: Recent[];
 		quick: QuickFood[];
 		custom: FoodView[];
 		post: (body: Record<string, unknown>) => Promise<{ error: string | null; id?: number }>;
 		onclose: () => void;
 	}
-	let { meal: m0, recent, quick, custom, post, onclose }: Props = $props();
+	let { meal: m0, date, today, recent, quick, custom, post, onclose }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	let meal = $state<Meal>(m0);
@@ -50,6 +56,10 @@
 	let all = $state<FoodView[]>(everydayCache ?? []);
 	let chosen = $state<{ food: FoodView; amount?: number; portion?: string } | null>(null);
 	let added = $state<string | null>(null);
+	/** the last one-tap write, while it can be taken back; `tempting` — lighter ones are shown beside it */
+	let last = $state<{ id: number; ref: string; tags: Tag[] } | null>(null);
+	/** sweet anywhere; salty or fatty only as a snack — bread and cheese at breakfast are not a fall */
+	const tempting = (tags: Tag[], m: Meal) => tags.includes('sweet') || (m === 'snack' && (tags.includes('salty') || tags.includes('fatty')));
 	let error = $state<string | null>(null);
 	let editCustom = $state<FoodView | null>(null);
 	/** a new food: from a label photo, or named by the words searched */
@@ -101,13 +111,24 @@
 	};
 
 	async function addRecent(r: Recent) {
-		error = (await post({ action: 'add', meal, ref: r.ref, amount: r.amount, portion: r.portion })).error;
-		if (!error) added = `${r.name} · ${fmt(r.kcal)} ккал`;
+		const x = await post({ action: 'add', meal, ref: r.ref, amount: r.amount, portion: r.portion });
+		error = x.error;
+		if (!error) wrote(`${r.name} · ${fmt(r.kcal)} ккал`, x.id, r.ref, r.tags);
 	}
 	async function addFood(f: FoodView) {
 		const p = f.portions[0];
-		error = (await post({ action: 'add', meal, ref: f.ref, amount: p ? 1 : 100, portion: p?.label ?? '' })).error;
-		if (!error) added = `${f.name} · ${fmt(((f.per100.kcal ?? 0) * (p?.grams ?? 100)) / 100)} ккал`;
+		const x = await post({ action: 'add', meal, ref: f.ref, amount: p ? 1 : 100, portion: p?.label ?? '' });
+		error = x.error;
+		if (!error) wrote(`${f.name} · ${fmt(((f.per100.kcal ?? 0) * (p?.grams ?? 100)) / 100)} ккал`, x.id, f.ref, f.tags);
+	}
+	function wrote(text: string, id: number | undefined, ref: string, tags: Tag[]) {
+		added = text;
+		last = id ? { id, ref, tags } : null;
+	}
+	async function undo() {
+		if (!last) return;
+		error = (await post({ action: 'delete', id: last.id })).error;
+		if (!error) (added = null), (last = null);
 	}
 	async function open(ref: string, amount?: number, portion?: string, fresh = false) {
 		const local = fresh ? undefined : [...custom, ...(found ?? []), ...all].find((f) => f.ref === ref);
@@ -151,12 +172,14 @@
 				const e = (await post({ action: 'add', ref: chosen!.food.ref, ...x })).error;
 				if (!e) {
 					added = chosen!.food.name;
+					last = null;
 					meal = x.meal;
 					back();
 				}
 				return e;
 			}}
 		/>
+		{#if tempting(chosen.food.tags, meal)}<SweetSwap food={chosen.food} {meal} {date} {today} {post} />{/if}
 	{:else if view === 'quick'}
 		<QuickForm
 			{meal}
@@ -164,6 +187,7 @@
 				const e = (await post({ action: 'quick', ...x })).error;
 				if (!e) {
 					added = `${x.name || 'Быстрая запись'} · ${fmt(x.kcal)} ккал`;
+					last = null;
 					meal = x.meal;
 					back();
 				}
@@ -206,8 +230,14 @@
 					if (f) newFood(f);
 				}} />
 			<MealPicker bind:value={meal} />
-			{#if added}<p class="added" role="status"><Check size={16} />Записано: {added}</p>{/if}
+			{#if added}
+				<p class="added" role="status">
+					<Check size={16} /><span>Записано: {added}</span>
+					{#if last}<button class="undo" onclick={undo}>Отменить</button>{/if}
+				</p>
+			{/if}
 			{#if error}<p class="err" role="alert">{error}</p>{/if}
+			{#if last && tempting(last.tags, meal)}<SweetSwap food={last} {meal} {date} {today} {post} />{/if}
 		</div>
 
 		{#if found !== null}
@@ -334,6 +364,20 @@
 		gap: 6px;
 		margin: 0;
 		font-size: 14px;
+	}
+	.added span {
+		flex: 1;
+		min-width: 0;
+	}
+	.undo {
+		flex: none;
+		min-height: 32px;
+		border: none;
+		background: none;
+		color: var(--link);
+		font: inherit;
+		font-size: 14px;
+		cursor: pointer;
 	}
 	.err {
 		margin: 0;

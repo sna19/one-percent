@@ -16,6 +16,7 @@ import {
 	weeklyRate,
 	type Body,
 	type DayData,
+	type AdviceGoal,
 	type Entry,
 	type FoodKind,
 	type FoodView,
@@ -31,6 +32,7 @@ import type { Db } from '../db.js';
 import { bodyWeights, customFoods, foodLog, foodProfile } from '../schema.js';
 import { InputError } from '../settings.js';
 import { catalogFood, everyday, norm, searchCatalog } from './catalog.js';
+import { adviceOf, type AdviceInput } from './advice.js';
 
 const nutrientsOf = (r: Record<string, unknown>): Nutrients => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (r[k] as number | null) ?? null])) as Nutrients;
 
@@ -383,17 +385,29 @@ export function bodyOf(db: Db, date: DateStr, today: DateStr): Body & { points: 
 	};
 }
 
-export function dayData(db: Db, date: DateStr, today: DateStr): DayData {
+/** what «Что съесть» needs of a day */
+function adviceInput(db: Db, date: DateStr, today: DateStr, hour: number, entries = entriesOf(db, date), recent = recentFoods(db, today)): AdviceInput {
+	return { date, today, hour, entries, totals: sum(entries), produceG: produceG(entries), targets: bodyOf(db, date, today).targets, recent, foodOf: (ref) => foodOf(db, ref) };
+}
+
+/** «Что съесть» for a goal: the sheet's list */
+export const adviceFor = (db: Db, date: DateStr, today: DateStr, hour: number, goal: AdviceGoal, limit = 12) =>
+	adviceOf(db, adviceInput(db, date, today, hour), goal, limit);
+
+/** `hour` — the phone's hour: with it, today gets «Что съесть сейчас» */
+export function dayData(db: Db, date: DateStr, today: DateStr, hour: number | null = null): DayData {
 	const entries = entriesOf(db, date);
 	const { points: _, ...body } = bodyOf(db, date, today);
+	const recent = recentFoods(db, today);
 	return {
 		date,
 		entries,
 		totals: sum(entries),
 		produceG: produceG(entries),
 		body,
-		recent: recentFoods(db, today),
+		recent,
 		quick: quickFoods(),
-		custom: customList(db)
+		custom: customList(db),
+		advice: hour !== null && date === today ? adviceOf(db, adviceInput(db, date, today, hour, entries, recent), 'now', 3) : null
 	};
 }
