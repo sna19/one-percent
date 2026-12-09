@@ -48,7 +48,7 @@ export function foodOf(db: Db, ref: string): FoodView | null {
 		return r ? customView(r) : null;
 	}
 	const f = catalogFood(ref);
-	return f ? { ref: f.ref, name: f.name, sub: f.everyday ? f.he : null, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.everyday ? 'everyday' : 'usda' } : null;
+	return f ? { ref: f.ref, name: f.name, sub: f.sub, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.source } : null;
 }
 
 /** the owner's foods first (by name), then the catalog */

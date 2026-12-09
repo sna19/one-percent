@@ -78,8 +78,10 @@
 			if (read.unit === 'ml') unit = 'ml';
 			if (['fib', 'sug', 'sat', 'k'].some((x) => read!.values[x as LabelKey] !== undefined) || read.servingG) more = true;
 			if (!name.trim()) setTimeout(() => nameInput?.focus(), 50);
-		} catch {
-			error = 'Фото не прочиталось: нет связи с сервером или браузер не справился. Можно ввести числа вручную.';
+		} catch (e) {
+			// the real reason, short: it tells what to fix (a photo format, the network, the browser's memory)
+			const why = e instanceof Error ? e.message : String(e);
+			error = `Фото не прочиталось (${why.slice(0, 120) || 'неизвестная ошибка'}). Можно ввести числа вручную или найти продукт поиском.`;
 		}
 		progress = null;
 	}

@@ -18,7 +18,7 @@
 	import CustomFoodForm from './CustomFoodForm.svelte';
 	import QuickForm from './QuickForm.svelte';
 	import MealPicker from './MealPicker.svelte';
-	import { amountText, fmt, MEALS, type Meal, type Recent } from '#lib/food.js';
+	import { amountText, fmt, iso, MEALS, type Meal, type Recent } from '#lib/food.js';
 
 	/**
 	 * «Добавить еду»: what was eaten before comes first, with «+» that writes it again as last time — the most
@@ -94,7 +94,7 @@
 	const hint = (f: FoodView) => {
 		const p = f.portions[0];
 		const u = f.unit === 'ml' ? 'мл' : 'г';
-		return p ? `${p.label} · ${fmt(((f.per100.kcal ?? 0) * p.grams) / 100)} ккал` : `100 ${u} · ${fmt(f.per100.kcal)} ккал`;
+		return p ? `${iso(p.label)} · ${fmt(((f.per100.kcal ?? 0) * p.grams) / 100)} ккал` : `100 ${u} · ${fmt(f.per100.kcal)} ккал`;
 	};
 
 	async function addRecent(r: Recent) {
@@ -121,7 +121,7 @@
 	<li class="frow">
 		<button class="pick" onclick={() => open(f.ref)}>
 			<span class="fn" dir="auto">{f.name}</span>
-			<small>{hint(f)}{#if f.sub} · <bdi>{f.sub}</bdi>{/if}</small>
+			<small>{hint(f)}{#if f.sub}{' · '}<bdi>{f.sub}</bdi>{/if}</small>
 		</button>
 		{#if f.source === 'custom'}
 			<button class="mini" onclick={() => ((editCustom = f), (view = 'custom'))} aria-label="Изменить продукт: {f.name}" title="Изменить"><Pencil size={18} /></button>

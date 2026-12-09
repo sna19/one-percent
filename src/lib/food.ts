@@ -258,7 +258,8 @@ export interface FoodView {
 	unit: 'g' | 'ml';
 	per100: Nutrients;
 	portions: Portion[];
-	source: 'everyday' | 'usda' | 'custom';
+	/** everyday — Russian names; moh — Israel's Ministry of Health «צמרת»; off — Open Food Facts (Israel); usda; custom */
+	source: 'everyday' | 'moh' | 'off' | 'usda' | 'custom';
 }
 
 export interface Entry extends Nutrients {
@@ -307,10 +308,15 @@ export interface DayData {
 }
 
 /** «2 шт · 100 г», «ломтик · 32 г», «1,5 × стакан · 252 г», «150 г» — an entry's amount as a line under its name */
+/**
+ * A Hebrew word inside a Russian line, isolated (FSI…PDI) so the numbers around it keep their places:
+ * without it «גביע · 120 ккал» shows as «120 · גביע ккал».
+ */
+export const iso = (s: string) => (/[\u0590-\u05FF]/.test(s) ? `\u2068${s}\u2069` : s);
 export function amountText(amount: number, portion: string, grams: number | null, unit: 'g' | 'ml' = 'g'): string {
 	const u = unit === 'ml' ? 'мл' : 'г';
 	if (!portion) return `${fmt(amount, 1)} ${u}`;
-	const n = portion === 'шт' ? `${fmt(amount, 2)} шт` : amount === 1 ? portion : `${fmt(amount, 2)} × ${portion}`;
+	const n = portion === 'шт' ? `${fmt(amount, 2)} шт` : amount === 1 ? iso(portion) : `${fmt(amount, 2)} × ${iso(portion)}`;
 	return `${n}${grams ? ` · ${fmt(grams)} ${u}` : ''}`;
 }
 /** salt as a short note: under 0.1 g it is not worth a word */

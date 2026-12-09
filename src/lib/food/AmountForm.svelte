@@ -88,7 +88,7 @@
 
 	<div class="units" role="radiogroup" aria-label="Единица">
 		{#each portions as p (p.label)}
-			<button role="radio" aria-checked={portion === p.label} class:on={portion === p.label} onclick={() => pick(p.label)}>{p.label} <small>{fmt(p.grams)} {u}</small></button>
+			<button role="radio" aria-checked={portion === p.label} class:on={portion === p.label} onclick={() => pick(p.label)}><bdi>{p.label}</bdi> <small>{fmt(p.grams)} {u}</small></button>
 		{/each}
 		<button role="radio" aria-checked={portion === ''} class:on={portion === ''} onclick={() => pick('')}>{u}</button>
 	</div>

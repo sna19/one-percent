@@ -22,6 +22,25 @@ describe('food diary', () => {
 		saveCustom(db, { name: 'חטיף אגוזים', kcal: 480 });
 		expect(searchFoods(db, 'חטיף')[0]).toMatchObject({ name: 'חטיף אגוזים', source: 'custom' });
 	});
+	it('finds Israeli foods: the Ministry of Health database and the shops\' products, in Hebrew, with Hebrew portions', () => {
+		const bamba = searchCatalog('במבה', 5);
+		expect(bamba.every((f) => /במבה/.test(f.name))).toBe(true);
+		expect(bamba.find((f) => f.source === 'moh')?.per100.kcal).toBeGreaterThan(400);
+		const cottage = searchCatalog('קוטג 5 תנובה', 3).find((f) => f.source === 'moh')!;
+		expect(cottage.name).toMatch(/קוטג' 5%/);
+		expect(cottage.portions.map((p) => p.label)).toContain('גביע');
+		expect(searchCatalog('שקשוקה').length).toBeGreaterThan(2);
+		// the everyday food with a Russian name stays first when it matches
+		expect(searchCatalog('חומוס')[0].source).toBe('everyday');
+		const off = searchCatalog('', 1);
+		expect(off).toEqual([]);
+		const { db } = openDb(':memory:');
+		const shop = searchFoods(db, 'עמק')
+			.filter((f) => f.source === 'off')
+			.at(0);
+		expect(shop?.ref).toMatch(/^off:\d+/);
+		expect(searchFoods(db, shop!.ref.slice(4))[0].ref).toBe(shop!.ref);
+	});
 	it('writes a food by its portion, keeps the nutrients of that amount, edits and removes', () => {
 		const { db } = openDb(':memory:');
 		const egg = searchFoods(db, 'яйцо варёное')[0];

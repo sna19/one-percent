@@ -3,14 +3,20 @@ import { empty, NUTRIENT_KEYS, ruPortion, type Nutrients, type Portion } from '.
 // read as text and parsed once: a 1.5 MB JSON typed by TypeScript would slow every check down
 const files = import.meta.glob('./*.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 type UsdaFood = [number, string, number, (number | null)[], [string, number][]];
+/** [ref, name, sub, values by keys, portions, other barcodes of the same product?] */
+type IlFood = [string, string, string | null, (number | null)[], [string, number][], string[]?];
 
 /**
- * The catalog of foods that ships with the app: every food of USDA FoodData Central SR Legacy (7 793, public domain;
- * per 100 g, with USDA's own portion weights) and, over it, the everyday foods with Russian names and portions of
- * their own (scripts/food/catalog-ru.txt). Read once, kept in memory; searched by words.
+ * The catalog of foods that ships with the app, read once and kept in memory, searched by words:
+ * - the everyday foods with Russian and Hebrew names and portions of their own (scripts/food/catalog-{ru,he}.txt);
+ * - Israel (owner 9.12.2026: «все продукты и их калорийные данные в Израиле на иврите»): the Ministry of Health's
+ *   national database «צמרת» (4 600 foods and dishes, brands among them, Hebrew portions) and the products sold in
+ *   Israel from Open Food Facts (labels, barcodes) — scripts/food/build-il.py;
+ * - every food of USDA FoodData Central SR Legacy (7 793, public domain), in English.
  */
+export type CatalogSource = 'everyday' | 'moh' | 'off' | 'usda';
 export interface CatalogFood {
-	/** 'usda:<fdc id>' (a second everyday name on the same food: 'usda:<fdc id>#2') */
+	/** 'usda:<fdc id>' (a second everyday name on the same food: 'usda:<fdc id>#2'), 'moh:<code>', 'off:<barcode>' */
 	ref: string;
 	name: string;
 	/** the English name of USDA */
@@ -22,6 +28,9 @@ export interface CatalogFood {
 	portions: Portion[];
 	/** one of the everyday foods with a Russian name */
 	everyday: boolean;
+	source: CatalogSource;
+	/** the line under the name: the Hebrew name of an everyday food, the English one of the Ministry's, a brand */
+	sub: string | null;
 	/** words to search by, normalised */
 	words: string;
 }
@@ -74,6 +83,8 @@ function load() {
 			per100: per100Of(f[3]),
 			portions: r.por.map(([label, grams]) => ({ label, grams })),
 			everyday: true,
+			source: 'everyday',
+			sub: r.he[0] ?? null,
 			words: norm([r.name, ...r.al, ...r.he, f[1]].join(' '))
 		});
 	}
@@ -90,8 +101,32 @@ function load() {
 			per100,
 			portions: f[4].map(([label, grams]) => ({ label: ruPortion(label), grams })),
 			everyday: false,
+			source: 'usda',
+			sub: null,
 			words: norm(f[1])
 		});
+	}
+	if (files['./il.json']) {
+		const il = JSON.parse(files['./il.json']) as { keys: string[]; foods: IlFood[] };
+		const at = NUTRIENT_KEYS.map((k) => il.keys.indexOf(k));
+		for (const [ref, name, sub, vals, por, codes] of il.foods) {
+			const per100 = empty();
+			NUTRIENT_KEYS.forEach((k, i) => (per100[k] = at[i] >= 0 ? (vals[at[i]] ?? null) : null));
+			all.push({
+				ref,
+				name,
+				en: '',
+				he: name,
+				group: null,
+				per100,
+				portions: por.map(([label, grams]) => ({ label, grams })),
+				everyday: false,
+				source: ref.startsWith('off:') ? 'off' : 'moh',
+				sub,
+				// a barcode is a word too: typed or, later, scanned
+				words: norm(`${name} ${sub ?? ''} ${ref.startsWith('off:') ? ref.slice(4) : ''} ${codes?.join(' ') ?? ''}`)
+			});
+		}
 	}
 	cache = { all, byRef: new Map(all.map((x) => [x.ref, x])) };
 	return cache;
@@ -100,9 +135,12 @@ function load() {
 export const catalogFood = (ref: string) => load().byRef.get(ref) ?? null;
 export const everyday = () => load().all.filter((x) => x.everyday);
 
+/** the order of the sources in the results: the everyday foods, Israel's database, the shops' labels, USDA */
+const RANK: Record<CatalogSource, number> = { everyday: 0, moh: 300, off: 400, usda: 1000 };
+
 /**
- * Foods whose words start with every word asked (in any order): the everyday ones first, then those where the asked
- * word begins the name, then the shorter names — «кофе», «яйц», «chicken breast roasted».
+ * Foods whose words start with every word asked (in any order): by source (RANK), then those where the asked word
+ * begins the name (or a part of it after a comma), whole words before beginnings, then the shorter names — «кофе», «яйц», «קוטג 5», «chicken breast roasted», a barcode.
  */
 export function searchCatalog(q: string, limit = 40): CatalogFood[] {
 	const asked = norm(q).split(' ').filter(Boolean);
@@ -111,8 +149,17 @@ export function searchCatalog(q: string, limit = 40): CatalogFood[] {
 	for (const f of load().all) {
 		const words = ` ${f.words}`;
 		if (!asked.every((w) => words.includes(` ${w}`))) continue;
-		const name = norm(f.name);
-		const score = (f.everyday ? 0 : 1000) + (name.startsWith(asked[0]) ? 0 : 100) + Math.min(name.length, 99);
+		// the name shown, and the Hebrew one of an everyday food
+		const heads = (f.he && f.he !== f.name ? [f.name, f.he] : [f.name]).map(norm);
+		// the Ministry of Health names the kind first: «חטיף בוטנים, במבה, אסם» — a later part counts, a little less
+		const lead = heads.some((h) => h.startsWith(asked[0]))
+			? 0
+			: [f.name, f.he ?? ''].some((n) => n.split(',').some((p) => norm(p).startsWith(asked[0])))
+				? 50
+				: 100;
+		// «חלב» is milk before «חלבה»: whole words first
+		const whole = asked.every((w) => `${words} `.includes(` ${w} `)) ? -40 : 0;
+		const score = RANK[f.source] + lead + whole + Math.min(...heads.map((h) => h.length), 99);
 		hits.push({ f, score });
 	}
 	return hits

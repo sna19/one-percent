@@ -26,12 +26,28 @@ function workerOf(): Promise<Worker> {
 	return worker;
 }
 
+/** the photo as pixels: an <img> first (Safari turns it by EXIF and reads HEIC), createImageBitmap if that fails */
+async function decode(file: Blob): Promise<{ img: CanvasImageSource; width: number; height: number; close: () => void }> {
+	const url = URL.createObjectURL(file);
+	try {
+		const el = new Image();
+		el.decoding = 'async';
+		el.src = url;
+		await el.decode();
+		return { img: el, width: el.naturalWidth, height: el.naturalHeight, close: () => URL.revokeObjectURL(url) };
+	} catch {
+		URL.revokeObjectURL(url);
+		const bm = await createImageBitmap(file);
+		return { img: bm, width: bm.width, height: bm.height, close: () => bm.close() };
+	}
+}
+
 /**
  * The photo made readable: turned as the camera held it, 1600–2400 px on the long side (a phone's 12 MP is slow,
  * a screenshot small), grey, its contrast stretched — the table's thin digits and decimal points survive better.
  */
 async function prepare(file: Blob): Promise<HTMLCanvasElement> {
-	const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+	const img = await decode(file);
 	const long = Math.max(img.width, img.height);
 	const k = long > 2400 ? 2400 / long : long < 1600 ? 1600 / long : 1;
 	const c = document.createElement('canvas');
@@ -39,7 +55,7 @@ async function prepare(file: Blob): Promise<HTMLCanvasElement> {
 	c.height = Math.round(img.height * k);
 	const g = c.getContext('2d', { willReadFrequently: true })!;
 	g.imageSmoothingQuality = 'high';
-	g.drawImage(img, 0, 0, c.width, c.height);
+	g.drawImage(img.img, 0, 0, c.width, c.height);
 	img.close();
 	const d = g.getImageData(0, 0, c.width, c.height);
 	const px = d.data;
