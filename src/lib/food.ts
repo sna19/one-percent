@@ -435,6 +435,8 @@ export interface DayData {
 	custom: FoodView[];
 	/** «Что съесть сейчас»: for today only (the hour comes from the phone) */
 	advice: Advice | null;
+	/** the day's week, Sunday to Saturday: calories of each day, null where nothing is written */
+	week: { date: DateStr; kcal: number | null }[];
 }
 
 /**

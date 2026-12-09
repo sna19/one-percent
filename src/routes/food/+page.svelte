@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Scale from '@lucide/svelte/icons/scale';
@@ -9,6 +8,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import TopBar from '#lib/TopBar.svelte';
+	import WeekStrip from '#lib/WeekStrip.svelte';
 	import FoodPicker from '#lib/food/FoodPicker.svelte';
 	import EntrySheet from '#lib/food/EntrySheet.svelte';
 	import QuickAdd from '#lib/food/QuickAdd.svelte';
@@ -111,11 +111,16 @@
 <svelte:head><title>Питание · 1%</title></svelte:head>
 
 {#snippet dayNav()}
-	<div class="weeknav">
-		<button class="icon" onclick={() => showDay(addDays(day, -1))} aria-label="Предыдущий день"><ChevronLeft size={22} /></button>
-		{#if day !== today}<button class="link" onclick={() => showDay(today)}>Сегодня</button>{:else}<span></span>{/if}
-		<button class="icon" disabled={day >= today} onclick={() => showDay(addDays(day, 1))} aria-label="Следующий день"><ChevronRight size={22} /></button>
-	</div>
+	{#if data}
+		<WeekStrip
+			days={data.week.map((w) => ({ date: w.date, done: w.kcal !== null, title: w.kcal === null ? undefined : `${fmt(w.kcal)} ккал` }))}
+			selected={day}
+			{today}
+			onpick={showDay}
+			doneWord="записано"
+			nudge="Вчера пусто — запишите сегодня хоть что-то"
+		/>
+	{/if}
 {/snippet}
 
 {#snippet barBody(label: string, value: number | null | undefined, target: number | null | undefined, unit: string, d: number, tappable: boolean)}
@@ -277,19 +282,6 @@
 		max-width: 560px;
 		margin: 0 auto;
 		padding: 0 16px 16px;
-	}
-	.weeknav {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding: 0 4px;
-	}
-	.link {
-		border: none;
-		background: none;
-		color: var(--link);
-		font: inherit;
-		cursor: pointer;
 	}
 	.card {
 		--bleed: 14px;

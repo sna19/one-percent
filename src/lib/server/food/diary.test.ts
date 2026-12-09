@@ -86,6 +86,9 @@ describe('food diary', () => {
 		addEntry(db, { date: '2026-12-08', meal: 'dinner', ref: `custom:${cid}`, amount: 2, portion: 'ломтик' });
 		let d = dayData(db, '2026-12-08', '2026-12-09');
 		expect(d.totals.kcal).toBe(650 + 144);
+		// the week strip: Sunday 6 … Saturday 12 December, calories where something is written
+		expect(d.week.map((w) => w.date)).toEqual(['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12']);
+		expect(d.week.map((w) => w.kcal)).toEqual([null, null, 650 + 144, null, null, null, null]);
 		expect(d.entries[1].na).toBeCloseTo((1200 / 2.54) * 0.6, 0);
 		expect(searchFoods(db, 'тестовый')[0].source).toBe('custom');
 		expect(copyMeal(db, '2026-12-08', '2026-12-09', 'dinner')).toBe(2);

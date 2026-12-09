@@ -59,7 +59,7 @@ export function todayLists(
 	return { todo, done, other, plannedDone, planned, top: best?.title, topGoalId: best?.id };
 }
 
-const DAYS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+export const DAYS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 
 /** «Пн, 9 ноября» */

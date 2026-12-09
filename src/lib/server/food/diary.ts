@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, gte, isNull, sql } from 'drizzle-orm';
-import { addDays, isDateStr, type DateStr } from '../../dates.js';
+import { and, asc, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm';
+import { addDays, isDateStr, weekDays, weekStart, type DateStr } from '../../dates.js';
 import {
 	DEFAULT_PROFILE,
 	empty,
@@ -408,6 +408,20 @@ export function dayData(db: Db, date: DateStr, today: DateStr, hour: number | nu
 		recent,
 		quick: quickFoods(),
 		custom: customList(db),
-		advice: hour !== null && date === today ? adviceOf(db, adviceInput(db, date, today, hour, entries, recent), 'now', 3) : null
+		advice: hour !== null && date === today ? adviceOf(db, adviceInput(db, date, today, hour, entries, recent), 'now', 3) : null,
+		week: weekOf(db, date)
 	};
+}
+
+/** the week of a day, Sunday to Saturday: each day's calories, null where nothing is written — for the strip of days */
+export function weekOf(db: Db, date: DateStr): DayData['week'] {
+	const days = weekDays(weekStart(date));
+	const rows = db
+		.select({ date: foodLog.date, kcal: sql<number>`sum(${foodLog.kcal})` })
+		.from(foodLog)
+		.where(and(gte(foodLog.date, days[0]), lte(foodLog.date, days[6])))
+		.groupBy(foodLog.date)
+		.all();
+	const m = new Map(rows.map((r) => [r.date, Math.round(r.kcal)]));
+	return days.map((d) => ({ date: d, kcal: m.get(d) ?? null }));
 }
