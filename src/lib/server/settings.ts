@@ -69,6 +69,8 @@ export function saveGoal(db: Db, f: FormData) {
 		direction: richText(str(f, 'direction', false, NOTE_MAX)),
 		milestoneText: str(f, 'milestoneText', false),
 		...goalImage(f),
+		// 9.12.2026: the weekly mini-check; only the goal's screen sends it
+		...(f.has('checkText') ? { checkText: str(f, 'checkText', false).trim().slice(0, 200) } : {}),
 		// #30: a goal of growth or a sphere of life; the form may leave it out (then it does not change)
 		...(f.get('kind') === 'area' || f.get('kind') === 'growth' ? { kind: f.get('kind') as 'growth' | 'area' } : {})
 	};

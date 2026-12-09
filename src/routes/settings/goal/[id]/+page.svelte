@@ -42,6 +42,13 @@
 	// Spec 009: the old text field became a milestone (migration 0008); it is sent unchanged
 	const milestoneText = g0.milestoneText;
 
+	// 9.12.2026: the weekly mini-check — asked in «Итоги недели» while the goal is in focus
+	let checkText = $state(g0.checkText ?? '');
+	const checks = $derived([...(data.checks ?? [])].reverse());
+	const CHECK_MARK = { yes: '●', partly: '◐', no: '○' } as const;
+	const CHECK_WORD = { yes: 'сдвиг есть', partly: 'частично', no: 'без сдвига' } as const;
+	const FEEL_WORD = { easy: 'легко', ok: 'в меру', hard: 'тяжело' } as const;
+	const shortDate = (d: string) => `${Number(d.slice(8))}.${d.slice(5, 7)}`;
 	const saver = autosaver('goal');
 	// Spec 013 A: the goal's picture
 	let imageKind = $state(g0.imageKind);
@@ -101,7 +108,7 @@
 		if (r?.ok) focusIds = next;
 		else focusMsg = (await r?.json().catch(() => null))?.message ?? 'Нет связи с сервером';
 	}
-	const changed = () => saver.save({ id: g0.id, title, categoryId, direction, milestoneText, imageKind, imageValue, kind });
+	const changed = () => saver.save({ id: g0.id, title, categoryId, direction, milestoneText, imageKind, imageValue, kind, checkText });
 	const catColor = $derived(data.categories.find((c) => c.id === categoryId)?.color ?? 'slate');
 
 	// Spec 009 D — the milestone blocks, loaded with the device's today
@@ -332,6 +339,30 @@
 			<button class="primary" onclick={() => (editing = 'new')}>Новый майлстон</button>
 		</div>
 	{/if}
+	{/if}
+
+	{#if !area}
+		<!-- 9.12.2026: a delayed test without warming up says more than how a session felt (research, §3 and §11) -->
+		<h2>Мини-проверка недели</h2>
+		<div class="card">
+			<label class="check-q"
+				>Что сделать без разминки, чтобы увидеть сдвиг
+				<input bind:value={checkText} oninput={changed} maxlength="200" placeholder="Например: прочитать абзац без словаря" /></label
+			>
+			<p class="muted">Спрашивается в «Итогах недели», пока цель в фокусе: есть ли сдвиг и как шло.</p>
+			{#if checks.length}
+				<ol class="checks" aria-label="Проверки по неделям">
+					{#each checks as c (c.weekStart)}
+						<li title="{shortDate(c.weekStart)}: {c.result ? CHECK_WORD[c.result] : 'без ответа'}{c.feel ? `, ${FEEL_WORD[c.feel]}` : ''}">
+							<span class="cm" aria-hidden="true">{c.result ? CHECK_MARK[c.result] : '·'}</span>
+							<span class="cd">{shortDate(c.weekStart)}</span>
+							{#if c.feel}<span class="cf">{FEEL_WORD[c.feel]}</span>{/if}
+						</li>
+					{/each}
+				</ol>
+				<p class="muted legend">● сдвиг есть · ◐ частично · ○ без сдвига</p>
+			{/if}
+		</div>
 	{/if}
 
 	<!-- #28 / #30: the goal's deeds stand above its practices -->
@@ -723,5 +754,36 @@
 		display: block;
 		color: var(--muted);
 		font-size: 12px;
+	}
+	.check-q {
+		display: grid;
+		gap: 6px;
+	}
+	.checks {
+		display: flex;
+		gap: 4px;
+		overflow-x: auto;
+		list-style: none;
+		margin: 10px 0 0;
+		padding: 0;
+	}
+	.checks li {
+		flex: none;
+		display: grid;
+		justify-items: center;
+		min-width: 48px;
+		gap: 2px;
+	}
+	.cm {
+		font-size: 20px;
+		line-height: 1;
+	}
+	.cd,
+	.cf {
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.legend {
+		font-size: 13px;
 	}
 </style>

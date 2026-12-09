@@ -36,6 +36,8 @@ export const goals = sqliteTable('goals', {
 	kind: text('kind', { enum: ['growth', 'area'] }).notNull().default('growth'),
 	/** 9.12.2026: the tab of «Навыки» the goal's skills are on; null — «Остальное» */
 	skillTabId: integer('skill_tab_id').references((): AnySQLiteColumn => skillTabs.id),
+	/** 9.12.2026: the weekly mini-check — what to try without warming up («абзац без словаря»); '' — «Есть сдвиг?» */
+	checkText: text('check_text').notNull().default(''),
 	sortOrder: integer('sort_order').notNull().default(0),
 	archivedAt: text('archived_at'),
 	createdAt: createdAt()
@@ -251,6 +253,26 @@ export const weekReviews = sqliteTable('week_reviews', {
 	retroResult: text('retro_result', { enum: ['yes', 'partly', 'no'] }),
 	viewedAt: text('viewed_at')
 });
+
+/**
+ * 9.12.2026 — the weekly mini-check of a goal in focus: did the skill move (a test without warming up), and how hard
+ * the practice went. With the week's regularity it gives the retro's diagnosis (CONCEPT §4).
+ */
+export const goalChecks = sqliteTable(
+	'goal_checks',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		goalId: integer('goal_id')
+			.notNull()
+			.references(() => goals.id),
+		/** Sunday of the week checked */
+		weekStart: text('week_start').notNull(),
+		result: text('result', { enum: ['yes', 'partly', 'no'] }),
+		feel: text('feel', { enum: ['easy', 'ok', 'hard'] }),
+		updatedAt: text('updated_at').notNull()
+	},
+	(t) => [uniqueIndex('goal_checks_goal_week').on(t.goalId, t.weekStart)]
+);
 
 /** #24 — a volume gone through (a book read): kept for the goal's «Пройденный путь». */
 export const volumesDone = sqliteTable('volumes_done', {

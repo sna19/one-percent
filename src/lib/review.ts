@@ -54,7 +54,7 @@ export interface WeeklyReview {
 	/** Sundays of earlier weeks with a plan, newest first, for the week picker */
 	weeks: DateStr[];
 	previous: { start: DateStr; retroText: string; retroResult: 'yes' | 'partly' | 'no' | null } | null;
-	focus: (GoalWeek & { milestone: string | null })[];
+	focus: (GoalWeek & { milestone: string | null; check: GoalCheck })[];
 	/** all of them; the screen shows MAX_ROWS and «ещё N» */
 	fading: FadingRow[];
 	plan: {
@@ -81,3 +81,34 @@ export interface WeeklyReview {
 
 /** «1 из 4» → usual shown as a whole number or with one decimal. */
 export const num = (x: number) => (Number.isInteger(x) ? String(x) : String(Math.round(x * 10) / 10).replace('.', ','));
+
+export type CheckResult = 'yes' | 'partly' | 'no';
+export type CheckFeel = 'easy' | 'ok' | 'hard';
+
+/** 9.12.2026 — the weekly mini-check of a goal in focus */
+export interface GoalCheck {
+	/** the goal's own test («абзац без словаря»); '' — «Есть сдвиг?» */
+	text: string;
+	result: CheckResult | null;
+	feel: CheckFeel | null;
+	/** the week before: two «нет» in a row say more than one */
+	prevResult: CheckResult | null;
+}
+
+/**
+ * The retro's diagnosis (CONCEPT §4) from the week's regularity and the mini-check, one line or none. Research: a
+ * practice that goes too easy stops growing (85% rule, challenge point); regularity without progress asks for a
+ * change of the practice, not more of it; rare practice without progress — make it smaller or move its time.
+ */
+export function diagnose(g: Pick<GoalWeek, 'planned' | 'plannedDone'>, c: Pick<GoalCheck, 'result' | 'feel' | 'prevResult'>): string | null {
+	if (!c.result && !c.feel) return null;
+	const regular = g.planned > 0 && g.plannedDone * 2 >= g.planned;
+	if (c.feel === 'hard') return 'Тяжело — упрости занятие или неделю держи минимум.';
+	if (c.result === 'no' && regular)
+		return c.prevResult === 'no' ? 'Вторую неделю регулярно, но без сдвига — поменяй само занятие: другая трудная точка, другой формат.' : 'Регулярно, но без сдвига — проверь через неделю; если так же, поменяй само занятие.';
+	if (c.result === 'no') return 'Редко и без сдвига — уменьши действие или смени время.';
+	if (c.feel === 'easy') return 'Легко — пора усложнить: возьми следующую трудную точку на краю умений.';
+	if (c.result === 'yes' && !regular) return 'Сдвиг есть и при редких занятиях — можно поднять планку майлстона.';
+	if (c.result === 'yes') return 'Работает — ничего не трогай.';
+	return null;
+}

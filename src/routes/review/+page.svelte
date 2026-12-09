@@ -9,7 +9,7 @@
 	import { addDays, todayStr, weekStart, type DateStr } from '#lib/dates.js';
 	import { amountLabel } from '#lib/milestones.js';
 	import { colorOf } from '#lib/palette.js';
-	import { num, REVIEW, type GoalWeek, type WeeklyReview } from '#lib/review.js';
+	import { diagnose, num, REVIEW, type CheckFeel, type CheckResult, type GoalWeek, type WeeklyReview } from '#lib/review.js';
 
 	/**
 	 * Spec 010 — «Итоги недели»: management by exception. Only what moved away from the usual is shown in
@@ -73,6 +73,24 @@
 		if (!r?.previous) return;
 		if (await post({ action: 'retro', start: r.previous.start, retroResult: v })) r.previous.retroResult = v;
 	}
+	// 9.12.2026: the mini-check of a goal in focus; a second tap on the chosen answer clears it
+	async function check(f: WeeklyReview['focus'][number], field: 'result' | 'feel', v: CheckResult | CheckFeel) {
+		if (!r) return;
+		const next = f.check[field] === v ? null : v;
+		if (!(await post({ action: 'check', start: r.start, goalId: f.goalId, [field]: next }))) return;
+		if (field === 'result') f.check.result = next as CheckResult | null;
+		else f.check.feel = next as CheckFeel | null;
+	}
+	const RESULTS: [CheckResult, string][] = [
+		['yes', 'Да'],
+		['partly', 'Частично'],
+		['no', 'Нет']
+	];
+	const FEELS: [CheckFeel, string][] = [
+		['easy', 'Легко'],
+		['ok', 'В меру'],
+		['hard', 'Тяжело']
+	];
 	async function toPlanning() {
 		await saveRetro();
 		goto(`/plan?start=${addDays(r!.start, 7)}&from=week`);
@@ -164,14 +182,35 @@
 				</p>
 				<ul class="rows">
 					{#each r.focus as f (f.goalId)}
-						<li>
+						{@const diag = diagnose(f, f.check)}
+						<li class="fgoal">
 							<a href="/settings/goal/{f.goalId}?from=week"><span class="dot" style="--c:{colorOf(f.color).light}"></span>{f.title}</a>
 							<span class="meta">{goalPlan(f)}{f.milestone ? ` · ${f.milestone}` : ''}</span>
 							{@render fstar(f.goalId)}
+							<!-- 9.12.2026: the mini-check — did the skill move, and how hard it went; with the regularity — a diagnosis -->
+							<div class="check">
+								<p class="cq">{f.check.text ? `Проверка: «${f.check.text}» — получилось?` : 'Есть сдвиг за неделю?'}</p>
+								<div class="seg small" role="radiogroup" aria-label="Сдвиг — {f.title}">
+									{#each RESULTS as [v, t] (v)}
+										<button role="radio" aria-checked={f.check.result === v} class:on={f.check.result === v} onclick={() => check(f, 'result', v)}>{t}</button>
+									{/each}
+								</div>
+								<p class="cq">Как шло?</p>
+								<div class="seg small" role="radiogroup" aria-label="Как шло — {f.title}">
+									{#each FEELS as [v, t] (v)}
+										<button role="radio" aria-checked={f.check.feel === v} class:on={f.check.feel === v} onclick={() => check(f, 'feel', v)}>{t}</button>
+									{/each}
+								</div>
+								{#if diag}<p class="diag">{diag}</p>{:else if !f.check.text}<p class="chint">Свою проверку без разминки можно задать на экране цели.</p>{/if}
+							</div>
 						</li>
 					{/each}
 				</ul>
 			</section>
+		{/if}
+
+		{#if !r.focus.length && r.plan.planned}
+			<p class="soft">Отметь ★ до трёх целей в фокусе — для них здесь будет мини-проверка: есть ли сдвиг и как шло.</p>
 		{/if}
 
 		{#if r.fading.length}
@@ -563,5 +602,33 @@
 		font: inherit;
 		font-weight: 600;
 		cursor: pointer;
+	}
+	/* 9.12.2026: the mini-check under a goal in focus */
+	.rows li.fgoal {
+		flex-wrap: wrap;
+		padding-bottom: 10px;
+	}
+	.check {
+		flex-basis: 100%;
+		display: grid;
+		gap: 6px;
+	}
+	.cq {
+		margin: 4px 0 0;
+		font-size: 14px;
+	}
+	.seg.small button {
+		min-height: 36px;
+		font-size: 14px;
+	}
+	.diag {
+		margin: 4px 0 0;
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.chint {
+		margin: 2px 0 0;
+		font-size: 13px;
+		color: var(--muted);
 	}
 </style>

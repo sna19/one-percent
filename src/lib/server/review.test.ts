@@ -5,7 +5,9 @@ import { seedIfEmpty } from './seed.js';
 import { setEntry } from './entries.js';
 import { applySource, setPlanItem } from './plan.js';
 import { practices } from './schema.js';
-import { computeReview, markViewed, reviewPending, saveRetro, setFocus } from './review.js';
+import { computeReview, goalCheckHistory, markViewed, reviewPending, saveCheck, saveRetro, setFocus } from './review.js';
+import { goals } from './schema.js';
+import { diagnose } from '../review.js';
 import { addDays, weekDays } from '../dates.js';
 import { createMilestone } from './milestones.js';
 
@@ -112,5 +114,43 @@ describe('weekly review (Spec 010)', () => {
 		expect(getPlan(db, addDays(W, 7))!.focus).toEqual([goal(2)]);
 		setFocus(db, addDays(W, 14), [goal(1)], addDays(W, 8));
 		expect(getPlan(db, addDays(W, 14))!.focus).toEqual([goal(1)]);
+	});
+
+	it('9.12.2026 mini-check: a goal in focus is asked; the answers, the week before and the goal\'s own test come back', () => {
+		const { db, goal, plan, doAll } = setup();
+		plan(addDays(W, -7), [1]);
+		plan(W, [1, 2]);
+		doAll(W, 1);
+		setFocus(db, W, [goal(1)]);
+		db.update(goals).set({ checkText: 'Абзац без словаря' }).where(eq(goals.id, goal(1))).run();
+		expect(computeReview(db, W, T).focus[0].check).toEqual({ text: 'Абзац без словаря', result: null, feel: null, prevResult: null });
+		saveCheck(db, addDays(W, -7), goal(1), { result: 'no' });
+		saveCheck(db, W, goal(1), { result: 'no' });
+		saveCheck(db, W, goal(1), { feel: 'easy' });
+		const f = computeReview(db, W, T).focus[0];
+		expect(f.check).toMatchObject({ result: 'no', feel: 'easy', prevResult: 'no' });
+		expect(diagnose(f, f.check)).toMatch(/^Вторую неделю регулярно/);
+		saveCheck(db, W, goal(1), { result: null });
+		expect(computeReview(db, W, T).focus[0].check).toMatchObject({ result: null, feel: 'easy' });
+		expect(goalCheckHistory(db, goal(1)).map((c) => c.weekStart)).toEqual([W, addDays(W, -7)]);
+		expect(() => saveCheck(db, W, goal(1), { result: 'maybe' })).toThrow();
+		expect(() => saveCheck(db, '2026-11-09', goal(1), { result: 'yes' })).toThrow();
+	});
+});
+
+describe('9.12.2026 the retro\'s diagnosis from regularity and the mini-check', () => {
+	const regular = { planned: 4, plannedDone: 3 };
+	const rare = { planned: 4, plannedDone: 1 };
+	const c = (result: 'yes' | 'partly' | 'no' | null, feel: 'easy' | 'ok' | 'hard' | null = null, prevResult: 'yes' | 'partly' | 'no' | null = null) => ({ result, feel, prevResult });
+	it('the CONCEPT table, with «too easy» and «too hard» from the research', () => {
+		expect(diagnose(regular, c(null))).toBeNull();
+		expect(diagnose(regular, c('yes', 'hard'))).toMatch(/^Тяжело/);
+		expect(diagnose(regular, c('no'))).toMatch(/^Регулярно, но без сдвига/);
+		expect(diagnose(regular, c('no', null, 'no'))).toMatch(/^Вторую неделю/);
+		expect(diagnose(rare, c('no'))).toMatch(/^Редко и без сдвига/);
+		expect(diagnose(regular, c('yes', 'easy'))).toMatch(/^Легко — пора усложнить/);
+		expect(diagnose(rare, c('yes'))).toMatch(/поднять планку майлстона/);
+		expect(diagnose(regular, c('yes', 'ok'))).toBe('Работает — ничего не трогай.');
+		expect(diagnose(regular, c('partly'))).toBeNull();
 	});
 });

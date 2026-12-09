@@ -162,6 +162,13 @@
       "when": 1796850910131,
       "tag": "0022_skill_tabs",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796851901129,
+      "tag": "0023_goal_checks",
+      "breakpoints": true
     }
   ]
 }

@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { addDays, weekDays, weekStart, type DateStr } from '../dates.js';
 import { counts } from '../rules.js';
 import { amountLabel, pace } from '../milestones.js';
-import { REVIEW, type FadingRow, type GoalWeek, type MilestoneRow, type WeeklyReview } from '../review.js';
+import { REVIEW, type CheckFeel, type CheckResult, type FadingRow, type GoalCheck, type GoalWeek, type MilestoneRow, type WeeklyReview } from '../review.js';
 import type { Db } from './db.js';
-import { categories, entries, formats, goals, milestones, planItems, practices, weekPlans, weekReviews } from './schema.js';
+import { categories, entries, formats, goalChecks, goals, milestones, planItems, practices, weekPlans, weekReviews } from './schema.js';
 import { ensureCurrentPlan, getPlanLimit } from './plan.js';
 import { progressUntil } from './milestones.js';
 import { openSteps } from './steps.js';
@@ -120,7 +120,8 @@ export function computeReview(db: Db, start: DateStr, today: DateStr): WeeklyRev
 	};
 
 	const active = rows.filter((r) => !r.pausedNow);
-	const focus = active.filter((r) => focusIds.includes(r.goalId)).map((r) => ({ ...r, milestone: msText(r.goalId) }));
+	const checks = checksOf(db, focusIds, start);
+	const focus = active.filter((r) => focusIds.includes(r.goalId)).map((r) => ({ ...r, milestone: msText(r.goalId), check: checks.get(r.goalId)! }));
 
 	const fadingAll: FadingRow[] = [];
 	for (const r of active) {
@@ -306,4 +307,53 @@ export function focusOverLimit(db: Db, today?: unknown) {
 	if (ids.length <= max) return null;
 	const rows = db.select({ id: goals.id, title: goals.title }).from(goals).all().filter((g) => ids.includes(g.id));
 	return { start: weekStart(t), max, goals: ids.map((id) => rows.find((g) => g.id === id)).filter(Boolean) as { id: number; title: string }[] };
+}
+
+/** 9.12.2026: the mini-checks of these goals for a week, with the week before and each goal's own test. */
+function checksOf(db: Db, goalIds: number[], start: DateStr): Map<number, GoalCheck> {
+	const out = new Map<number, GoalCheck>();
+	if (!goalIds.length) return out;
+	const prev = addDays(start, -7);
+	const rows = db
+		.select()
+		.from(goalChecks)
+		.where(and(inArray(goalChecks.goalId, goalIds), inArray(goalChecks.weekStart, [start, prev])))
+		.all();
+	const texts = new Map(db.select({ id: goals.id, t: goals.checkText }).from(goals).where(inArray(goals.id, goalIds)).all().map((r) => [r.id, r.t]));
+	for (const id of goalIds) {
+		const cur = rows.find((r) => r.goalId === id && r.weekStart === start);
+		const before = rows.find((r) => r.goalId === id && r.weekStart === prev);
+		out.set(id, { text: texts.get(id) ?? '', result: cur?.result ?? null, feel: cur?.feel ?? null, prevResult: before?.result ?? null });
+	}
+	return out;
+}
+
+/** 9.12.2026: the answer of a mini-check; a field sent as null clears it, a field not sent stays. */
+export function saveCheck(db: Db, start: DateStr, goalId: number, b: { result?: unknown; feel?: unknown }) {
+	if (weekStart(start) !== start) throw new InputError('Неделя начинается с воскресенья');
+	if (!db.select({ id: goals.id }).from(goals).where(eq(goals.id, goalId)).get()) throw new InputError('Цель не найдена');
+	const set: Partial<typeof goalChecks.$inferInsert> = { updatedAt: new Date().toISOString() };
+	if (b.result !== undefined) {
+		if (b.result !== null && !['yes', 'partly', 'no'].includes(b.result as string)) throw new InputError('Сдвиг: да, частично или нет');
+		set.result = b.result as CheckResult | null;
+	}
+	if (b.feel !== undefined) {
+		if (b.feel !== null && !['easy', 'ok', 'hard'].includes(b.feel as string)) throw new InputError('Шло: легко, в меру или тяжело');
+		set.feel = b.feel as CheckFeel | null;
+	}
+	db.insert(goalChecks)
+		.values({ goalId, weekStart: start, updatedAt: set.updatedAt!, ...set })
+		.onConflictDoUpdate({ target: [goalChecks.goalId, goalChecks.weekStart], set })
+		.run();
+}
+
+/** 9.12.2026: a goal's mini-checks, newest first — the goal's screen shows whether the skill moves. */
+export function goalCheckHistory(db: Db, goalId: number, limit = 12) {
+	return db
+		.select({ weekStart: goalChecks.weekStart, result: goalChecks.result, feel: goalChecks.feel })
+		.from(goalChecks)
+		.where(eq(goalChecks.goalId, goalId))
+		.orderBy(desc(goalChecks.weekStart))
+		.limit(limit)
+		.all();
 }
