@@ -28,6 +28,19 @@ describe('settings', () => {
 		);
 	});
 
+	it('9–10.12.2026: the practice screen sends a counter, the hard point and the cue; other forms keep them', () => {
+		const db = setup();
+		const base = { id: 1, title: 'Итальянский', goalId: 1, unit: 'мин', minDose: 5, normDose: 15 };
+		savePractice(db, form({ ...base, tapStep: '1', edge: '  Глаголы прошедшего времени ', anchor: 'После кофе' }));
+		const p = () => loadWeek(db, '2026-11-01', '2026-11-07').practices.find((x) => x.id === 1)!;
+		expect(p()).toMatchObject({ tapStep: 1, edge: 'Глаголы прошедшего времени', anchor: 'После кофе' });
+		savePractice(db, form(base));
+		expect(p()).toMatchObject({ tapStep: 1, edge: 'Глаголы прошедшего времени', anchor: 'После кофе' });
+		savePractice(db, form({ ...base, tapStep: '', edge: '', anchor: '' }));
+		expect(p()).toMatchObject({ tapStep: null, edge: '', anchor: '' });
+		expect(() => savePractice(db, form({ ...base, tapStep: '-2' }))).toThrow(InputError);
+	});
+
 	it('archived practice, goal or category leaves the main screen and comes back on restore', () => {
 		const db = setup();
 		const titles = () => loadWeek(db, '2026-11-01', '2026-11-07').practices.map((p) => p.title);

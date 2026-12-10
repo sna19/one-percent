@@ -169,6 +169,13 @@
       "when": 1796851901129,
       "tag": "0023_goal_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796917228375,
+      "tag": "0024_practice_edge_anchor",
+      "breakpoints": true
     }
   ]
 }

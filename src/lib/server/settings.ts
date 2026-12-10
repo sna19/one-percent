@@ -134,6 +134,8 @@ export function savePractice(db: Db, f: FormData) {
 		if (step !== null && !(step > 0 && step <= 1000)) throw new InputError('Шаг касания — число больше нуля');
 		Object.assign(values, { tapStep: step });
 	}
+	// 10.12.2026: «Сейчас работаю над» and «Якорь»; only the practice's screen sends them
+	for (const k of ['edge', 'anchor'] as const) if (f.has(k)) Object.assign(values, { [k]: String(f.get(k) ?? '').trim().slice(0, 160) });
 	const pid = id(f);
 	if (pid) db.update(practices).set(values).where(eq(practices.id, pid)).run();
 	else {

@@ -70,6 +70,9 @@
 	let normDose = $state(String(p0.normDose));
 	// 9.12.2026: a counter (water): a tap adds the step instead of setting the norm
 	let counter = $state(!!p0.tapStep);
+	// 10.12.2026: the hard point at the edge of the skill, and the cue
+	let edge = $state(p0.edge ?? '');
+	let anchor = $state(p0.anchor ?? '');
 	let tapStep = $state(String(p0.tapStep ?? 1));
 	let days = $state<number[]>(parseDays(p0.defaultDays));
 	let showNoteFull = $state(p0.showNoteFull);
@@ -89,6 +92,8 @@
 			minDose,
 			normDose,
 			tapStep: counter ? tapStep.trim() || '1' : '',
+			edge,
+			anchor,
 			defaultDays: days,
 			showNoteFull,
 			checklistMarks,
@@ -204,6 +209,21 @@
 		{#if counter}
 			<label class="tap-step">По <input class="step" bind:value={tapStep} inputmode="decimal" oninput={changed} /> {unit} за касание — как стакан воды</label>
 		{/if}
+	</div>
+
+	<!-- 10.12.2026: quality, not only the amount — one hard point per session; a cue in the form «if X — then Y» -->
+	<h2>Как заниматься</h2>
+	<div class="card">
+		<label class="wide"
+			>Сейчас работаю над
+			<input bind:value={edge} oninput={changed} maxlength="160" placeholder="Например: чисто сыграть переход на темпе 90" /></label
+		>
+		<p class="hint">Одна трудная точка на краю умений — она видна на карточке. Стало легко — возьми следующую.</p>
+		<label class="wide"
+			>Якорь
+			<input bind:value={anchor} oninput={changed} maxlength="160" placeholder="Например: после утреннего кофе" /></label
+		>
+		<p class="hint">Когда или после чего делаю: «если 7:30 — то…». Без напоминаний — только подсказка на карточке.</p>
 	</div>
 
 	<!-- #24: a finite practice (a book): the whole volume and where you are now -->
@@ -438,9 +458,17 @@
 		width: 100%;
 		box-sizing: border-box;
 	}
-	.tap-step {
+	.wide {
+		display: grid;
+		gap: 6px;
+		margin-top: 4px;
+	}
+	label.tap-step {
 		display: flex;
+		flex-direction: row;
 		align-items: center;
+		font-size: 15px;
+		color: var(--text);
 		gap: 8px;
 		margin-top: 12px;
 	}

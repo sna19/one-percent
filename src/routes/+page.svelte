@@ -17,6 +17,8 @@
 	import { dayTitle, doseHint, mergeOrder, moveTo, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from '#lib/today.js';
 	import SkillTabsSheet from '#lib/SkillTabsSheet.svelte';
 	import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
+	import Anchor from '@lucide/svelte/icons/anchor';
+	import Crosshair from '@lucide/svelte/icons/crosshair';
 	import { crossfade } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
 	import NoteSheet from '#lib/NoteSheet.svelte';
@@ -1544,7 +1546,7 @@
 			</div>
 			{#if list === 'other' || list === 'tree'}{@render star(p)}{/if}
 			<span class="dose" class:count={auto}
-				>{auto ? `${st.checked} из ${st.total}` : a && !counts(a, p) ? `${a} из ${p.normDose} ${p.unit}` : a ? `${a} ${p.unit}` : volCaption(p) || doseHint(p)}</span
+				>{auto ? `${st.checked} из ${st.total}` : p.tapStep || (a && !counts(a, p)) ? `${a ?? 0} из ${p.normDose} ${p.unit}` : a ? `${a} ${p.unit}` : volCaption(p) || doseHint(p)}</span
 			>
 			{#if planned && stepOf(p) && classic}
 				{@const st0 = stepOf(p)!}
@@ -1554,6 +1556,13 @@
 					<input type="checkbox" aria-label="Дело сделано: {st0.title}" onchange={(e) => { e.currentTarget.checked = false; stepDone(st0); }} />
 					<span class="first">сначала</span><span class="sttl">{st0.title}</span>
 					{#if more > 0}<a class="obj more-steps" href="/settings/goal/{p.goalId}?from={tab}">и ещё {more}</a>{/if}
+				</div>
+			{/if}
+			{#if (p.anchor || p.edge) && list !== 'tree'}
+				<!-- 10.12.2026: the cue (if — then) and the hard point the practice works on now -->
+				<div class="cedge">
+					{#if p.anchor}<span title="Якорь"><Anchor size={13} aria-label="Якорь" />{p.anchor}</span>{/if}
+					{#if p.edge}<span title="Сейчас работаю над"><Crosshair size={13} aria-label="Сейчас работаю над" />{p.edge}</span>{/if}
 				</div>
 			{/if}
 			{#if first}
@@ -2287,6 +2296,25 @@
 		background: var(--surface);
 		color: var(--text);
 		text-decoration: none;
+	}
+	.cedge {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 12px;
+		margin-top: 4px;
+		font-size: 13px;
+		color: var(--muted);
+		overflow-wrap: anywhere;
+	}
+	.cedge span {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 4px;
+	}
+	.cedge :global(svg) {
+		flex: none;
+		align-self: center;
 	}
 	.cstep {
 		grid-column: 1 / -1;

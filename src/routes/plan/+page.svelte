@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Anchor from '@lucide/svelte/icons/anchor';
 	import { appNum } from '#lib/appSettings.svelte.js';
 	import PracticeTree from '#lib/PracticeTree.svelte';
 	import { treeOfPractices } from '#lib/tree.js';
@@ -381,6 +382,8 @@
 					{#each g.practices as p (p.id)}
 						<div class="name" class:hl={focusPid === p.id} data-pid={p.id}>
 							<span>{p.title}</span>
+							<!-- 10.12.2026: the cue — when or after what, to put the practice on the right days -->
+							{#if p.anchor}<small class="anchor"><Anchor size={11} aria-label="Якорь" /> {p.anchor}</small>{/if}
 							<span class="quick">
 								<button disabled={busy} onclick={() => row(p, 'daily')}>каждый день</button>
 								{#if p.defaultDays.length}<button disabled={busy} onclick={() => row(p, 'default')}>обычные дни</button>{/if}
@@ -680,6 +683,11 @@
 		padding-left: 8px;
 		hyphens: auto;
 		-webkit-hyphens: auto;
+	}
+	.anchor {
+		font-size: 12px;
+		color: var(--muted);
+		overflow-wrap: anywhere;
 	}
 	.quick {
 		display: flex;

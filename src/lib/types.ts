@@ -37,6 +37,10 @@ export interface PracticeView {
 	goalTabId?: number | null;
 	/** 9.12.2026: a counter — a tap adds this much (a glass of water); null — a tap sets the norm */
 	tapStep?: number | null;
+	/** 10.12.2026: «Сейчас работаю над» — the hard point at the edge; '' — none */
+	edge?: string;
+	/** 10.12.2026: the cue «после кофе» / «если 7:30 — …»; '' — none */
+	anchor?: string;
 	/** Usual weekdays for planning, 0 (Sun) … 6 (Sat). */
 	defaultDays: number[];
 	createdOn: DateStr;

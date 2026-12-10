@@ -40,6 +40,8 @@ export function loadWeek(db: Db, start: DateStr, today: DateStr): WeekData {
 			recommended: practices.recommended,
 			inLinks: practices.inLinks,
 			tapStep: practices.tapStep,
+			edge: practices.edge,
+			anchor: practices.anchor,
 			createdOn: sql<string>`substr(${practices.createdAt}, 1, 10)`
 		})
 		.from(practices)

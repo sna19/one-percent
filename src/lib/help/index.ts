@@ -38,6 +38,8 @@ export const ICON_NAMES = [
 	'when',
 	'sliders',
 	'tabs',
+	'anchor',
+	'crosshair',
 	'badge-check',
 	'stethoscope',
 	'heart-pulse',
