@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayTitle, doseHint, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from './today.js';
+import { dayTitle, doseHint, habitHorizon, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from './today.js';
 import type { PracticeView } from './types.js';
 
 const P = (o: Partial<PracticeView> & { id: number; goalId: number }): PracticeView => ({
@@ -127,5 +127,12 @@ describe('9.12.2026: tabs of «Навыки» and a counter', () => {
 		expect(tabOf({ goalTabId: 9 }, ids)).toBe(REST_TAB);
 		expect(tabOf({ goalTabId: 2 }, ids)).toBe(2);
 		expect(skillTabStrip([], [{ goalTabId: null }])).toEqual([]);
+	});
+});
+
+describe('10.12.2026: the habit\'s horizon', () => {
+	it('counts toward ~66 repetitions, then says it usually runs by itself', () => {
+		expect(habitHorizon(23)).toMatch(/^Повторений: 23 из ~66/);
+		expect(habitHorizon(70)).toMatch(/^Повторений: 70\. Обычно/);
 	});
 });

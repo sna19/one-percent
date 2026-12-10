@@ -41,6 +41,15 @@ describe('settings', () => {
 		expect(() => savePractice(db, form({ ...base, tapStep: '-2' }))).toThrow(InputError);
 	});
 
+	it('10.12.2026: repetitions — days with at least the minimum', async () => {
+		const { setEntry, repetitions } = await import('./entries.js');
+		const db = setup();
+		setEntry(db, 1, '2026-11-02', 15);
+		setEntry(db, 1, '2026-11-03', 2);
+		setEntry(db, 1, '2026-11-04', 5);
+		expect(repetitions(db, 1)).toBe(2);
+	});
+
 	it('archived practice, goal or category leaves the main screen and comes back on restore', () => {
 		const db = setup();
 		const titles = () => loadWeek(db, '2026-11-01', '2026-11-07').practices.map((p) => p.title);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { habitHorizon } from '#lib/today.js';
 	import { page } from '$app/state';
 	import { backFrom } from '#lib/back.js';
 	import { goto } from '$app/navigation';
@@ -224,6 +225,8 @@
 			<input bind:value={anchor} oninput={changed} maxlength="160" placeholder="Например: после утреннего кофе" /></label
 		>
 		<p class="hint">Когда или после чего делаю: «если 7:30 — то…». Без напоминаний — только подсказка на карточке.</p>
+		<!-- 10.12.2026: the horizon of a habit — a slow start and a plateau are the norm of the curve, not a failure -->
+		<p class="hint horizon">{habitHorizon(data.repetitions ?? 0)}</p>
 	</div>
 
 	<!-- #24: a finite practice (a book): the whole volume and where you are now -->
@@ -457,6 +460,10 @@
 		color: var(--text);
 		width: 100%;
 		box-sizing: border-box;
+	}
+	.horizon {
+		margin-top: 12px;
+		color: var(--text);
 	}
 	.wide {
 		display: grid;

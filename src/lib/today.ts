@@ -113,3 +113,12 @@ export function skillTabStrip(tabs: { id: number; name: string }[], practices: P
 	const ids = new Set(tabs.map((t) => t.id));
 	return practices.some((p) => tabOf(p, ids) === REST_TAB) ? [...tabs, { id: REST_TAB, name: 'Остальное' }] : tabs;
 }
+
+/** 10.12.2026: the average number of repetitions before a habit runs by itself (Lally 2010, Singh 2024) */
+export const HABIT_REPS = 66;
+
+/** «Повторений: 23 из ~66 до автоматизма» — what to expect, so a hard start is not read as failure. */
+export function habitHorizon(n: number): string {
+	if (n >= HABIT_REPS) return `Повторений: ${n}. Обычно к этому времени действие уже идёт само; у кого-то это дольше — до 250 дней.`;
+	return `Повторений: ${n} из ~${HABIT_REPS} — столько в среднем нужно, чтобы действие пошло само. Разброс большой: от 18 до 254; один пропуск не мешает.`;
+}
