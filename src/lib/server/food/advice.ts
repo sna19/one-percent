@@ -1,6 +1,7 @@
-import { sql, type AnyColumn } from 'drizzle-orm';
+import { eq, sql, type AnyColumn } from 'drizzle-orm';
 import { addDays, type DateStr } from '../../dates.js';
 import {
+	ADVICE_GOALS,
 	fmt,
 	isAim,
 	mealOf,
@@ -349,6 +350,15 @@ const AIM_TITLE: Record<Aim, string> = {
 const MIN_GAIN: Record<Lack, number> = { fib: 1.5, p: 5, k: 150, produce: 80 };
 const gainText = (k: Lack, v: number) => `+${fmt(v, k === 'k' || k === 'produce' || v >= 10 ? 0 : 1)} ${LACKS[k].unit} ${LACKS[k].of}`;
 
+/** how often a food was taken from this button */
+const takenFor = (l: { byGoal: string } | undefined, goal: AdviceGoal): number => {
+	try {
+		return l ? ((JSON.parse(l.byGoal) as Record<string, number>)[goal] ?? 0) : 0;
+	} catch {
+		return 0;
+	}
+};
+
 export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit = 3): Advice {
 	const t = x.targets;
 	const left = t.kcal ? Math.round(t.kcal - (x.totals.kcal ?? 0)) : null;
@@ -374,15 +384,15 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 			// in the evening, a cup of tea first
 			if (x.hour >= 18 && c.good.includes('hibiscus')) s += 1.5;
 		} else if (aim) {
-			// the aim first; what the day lacks tips the balance — no fish this week brings the fish up
+			// the aim alone (owner 10.12.2026: «при смене кнопок я получаю те же результаты — застряли на том, что
+			// недостаёт сегодня»): what the day lacks is «Сейчас»; here only the aim's own week counts — no fish this
+			// week brings the fish up, no greens today — the greens
 			s = aimScore(aim, c) + (aim === 'vessels' && fishDays < 2 && c.good.includes('omega3') ? 0.6 : 0) + (aim === 'bp' && !greens && c.good.includes('nitrate') ? 0.6 : 0);
 			if (s < 0.15) return [];
-			for (const lk of lacks) s += (0.1 * Math.min(gainOf(lk.k, c), lk.missing)) / lk.target;
 		} else if (focus) {
-			// the nutrient asked for first; the others only tip the balance
+			// the nutrient asked for alone, per its calories a little: a portion rich in it and light comes first
 			if (gainOf(focus, c) < MIN_GAIN[focus]) return [];
-			s = gainOf(focus, c) / targetOf(focus, t);
-			for (const lk of lacks) if (lk.k !== focus && lk.k !== 'produce') s += (0.05 * Math.min(gainOf(lk.k, c), lk.missing)) / lk.target;
+			s = gainOf(focus, c) / targetOf(focus, t) - c.kcal / 3000;
 		} else {
 			for (const lk of lacks) s += (LACKS[lk.k].w * lk.share * Math.min(gainOf(lk.k, c), lk.missing)) / lk.target;
 			// nothing lacks: something light and good
@@ -397,8 +407,9 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 		for (const tag of c.tags) if ((tag === 'salty' || tag === 'fatty' || (tag === 'sweet' && goal !== 'sweet'))) s *= 0.6;
 		if (c.meals && !c.meals.includes(meal)) s *= 0.35;
 		if (eaten.has(c.ref)) s *= 0.3;
-		// learning: taken from the advice — up; put off — down; eaten often — up a little
-		s *= 1 + 0.25 * Math.min(l?.taken ?? 0, 4);
+		// learning: taken from the advice — up; put off — down; eaten often — up a little. «Сейчас» learns from every
+		// button; another button only from itself — a food taken for the vessels must not lead the protein
+		s *= 1 + 0.25 * Math.min(goal === 'now' ? (l?.taken ?? 0) : takenFor(l, goal), 4);
 		s *= 0.75 ** Math.min(l?.skipped ?? 0, 5);
 		s *= 1 + 0.08 * Math.min(c.times, 6);
 		return [{ c, s }];
@@ -460,10 +471,14 @@ export function adviceOf(db: Db, x: AdviceInput, goal: AdviceGoal = 'now', limit
 }
 
 /** taken from the advice: offered more */
-export function adviceTaken(db: Db, ref: string) {
+export function adviceTaken(db: Db, ref: string, goal?: unknown) {
+	const g = ADVICE_GOALS.some((x) => x.key === goal) ? (goal as AdviceGoal) : null;
+	const cur = db.select().from(foodAdvice).where(eq(foodAdvice.ref, ref)).get();
+	const byGoal: Record<string, number> = cur ? JSON.parse(cur.byGoal) : {};
+	if (g) byGoal[g] = (byGoal[g] ?? 0) + 1;
 	db.insert(foodAdvice)
-		.values({ ref, taken: 1 })
-		.onConflictDoUpdate({ target: foodAdvice.ref, set: { taken: sqlPlus(foodAdvice.taken), restUntil: null } })
+		.values({ ref, taken: 1, byGoal: JSON.stringify(byGoal) })
+		.onConflictDoUpdate({ target: foodAdvice.ref, set: { taken: sqlPlus(foodAdvice.taken), byGoal: JSON.stringify(byGoal), restUntil: null } })
 		.run();
 }
 

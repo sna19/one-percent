@@ -479,6 +479,8 @@ export const foodAdvice = sqliteTable('food_advice', {
 	ref: text('ref').primaryKey(),
 	taken: integer('taken').notNull().default(0),
 	skipped: integer('skipped').notNull().default(0),
+	/** taken from which button, { goal: times } JSON (10.12.2026): a food taken for the vessels is not pushed on the protein */
+	byGoal: text('by_goal').notNull().default('{}'),
 	/** not offered before this day */
 	restUntil: text('rest_until'),
 	updatedAt: createdAt()

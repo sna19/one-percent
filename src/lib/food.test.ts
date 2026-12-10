@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountText, bmrOf, DEFAULT_PROFILE, limitState, mealOf, per100Of, ruPortion, saltG, scale, sum, tagsOf, targetsOf, tdeeFromData, trendOf, weeklyRate, empty } from './food.js';
+import { amountText, bmrOf, DEFAULT_PROFILE, limitState, mealOf, per100Of, ruPortion, saltG, scale, sum, tagsOf, targetsOf, tdeeFromData, trendOf, weeklyRate, empty, daySummary, NUTRIENTS, type Entry, type NutrientKey, type Nutrients } from './food.js';
 import { withFood } from './nav.svelte.js';
 import { addDays } from './dates.js';
 
@@ -79,5 +79,31 @@ describe('marks of a food', () => {
 		expect(tagsOf(n({ kcal: 89, k: 358 }))).toEqual(['k']);
 		// milk chocolate: magnesium per 100 g, but with 535 kcal — not «rich»
 		expect(tagsOf(n({ kcal: 535, sug: 52, sat: 18, mg: 63 }))).toEqual(['sweet', 'fatty']);
+	});
+});
+
+describe('daySummary', () => {
+	const ent = (ref: string, name: string, n: Partial<Nutrients>): Entry => ({ ...empty(), id: 0, date: '2026-12-10', meal: 'lunch', ref, name, amount: 1, portion: '', grams: null, ...n, kcal: n.kcal ?? 100 });
+	const daily = (k: NutrientKey) => NUTRIENTS.find((n) => n.key === k)!.daily ?? (k === 'p' ? 100 : null);
+	it('gathers a food eaten twice, ranks by the norms covered, names the leaders and the salt', () => {
+		const s = daySummary(
+			[
+				ent('a:curd', 'Творог', { p: 18, ca: 150, na: 40 }),
+				ent('a:curd', 'Творог', { p: 18, ca: 150, na: 40 }),
+				ent('a:spinach', 'Шпинат', { k: 1000, mg: 160, fe: 4, vc: 50, fib: 4 }),
+				ent('quick', 'Ресторан', { kcal: 600 }),
+				ent('a:pickles', 'Огурцы солёные', { na: 1200, k: 50 })
+			],
+			daily
+		);
+		expect(s.heroes.map((h) => h.name)).toEqual(['Шпинат', 'Творог']);
+		expect(s.heroes[0].best.map((b) => b.key)).toEqual(['vc', 'fe', 'mg']);
+		const p = s.good.find((n) => n.key === 'p')!;
+		expect(p).toMatchObject({ total: 36, pct: 36, top: [{ ref: 'a:curd', name: 'Творог', value: 36, share: 100 }] });
+		const na = s.limits.find((n) => n.key === 'na')!;
+		expect(na.limit).toBe(true);
+		expect(na.top[0]).toMatchObject({ name: 'Огурцы солёные', share: 94 });
+		expect(s.heroes.some((h) => h.ref === null)).toBe(false);
+		expect(s.good.some((n) => n.key === 'vd')).toBe(false);
 	});
 });

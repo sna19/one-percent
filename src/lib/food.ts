@@ -505,3 +505,95 @@ export const limitState = (value: number | null, limit: number): LimitState => {
 	return x > 1 ? 'over' : x >= 0.75 ? 'near' : 'ok';
 };
 export const LIMIT_LABEL: Record<LimitState, string> = { ok: 'в норме', near: 'близко к пределу', over: 'сверх предела' };
+
+// ── «Итог дня» ──────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * «Итог дня» (owner 10.12.2026): «какие еда дали мне наибольшее количество белков, витаминов, и тд. Я бы посмотрел и
+ * сказал: ага, вот это круто — сохраняю (звёздочку)». The day's entries, gathered by food: who led each useful nutrient
+ * and who brought the salt, the sugar, the saturated fat. A food's worth for the day — the sum of the shares of the daily
+ * norms it gave (each capped at a whole norm), so a food that covers several nutrients rises above one that fills one.
+ */
+export const SUMMARY_GOOD = ['p', 'fib', 'k', 'ca', 'mg', 'fe', 'vc', 'vd', 'b12'] as const satisfies readonly NutrientKey[];
+export const SUMMARY_LIMIT = ['na', 'sug', 'sat'] as const satisfies readonly NutrientKey[];
+
+export interface SummaryShare {
+	key: NutrientKey;
+	value: number;
+	/** % of the daily norm */
+	pct: number;
+}
+export interface SummaryFood {
+	/** the food to star; null — a quick entry (calories without a food) */
+	ref: string | null;
+	name: string;
+	kcal: number;
+	/** Σ of the shares of the daily norms, 1 — a whole norm */
+	score: number;
+	/** its best nutrients, from 5% of the norm, largest first */
+	best: SummaryShare[];
+}
+export interface SummaryLeader {
+	ref: string | null;
+	name: string;
+	value: number;
+	/** its share of the day's total, % */
+	share: number;
+}
+export interface SummaryNutrient {
+	key: NutrientKey;
+	label: string;
+	unit: string;
+	total: number;
+	daily: number | null;
+	pct: number | null;
+	limit: boolean;
+	top: SummaryLeader[];
+}
+export interface DaySummary {
+	heroes: SummaryFood[];
+	good: SummaryNutrient[];
+	limits: SummaryNutrient[];
+}
+
+export function daySummary(entries: Entry[], dailyOf: (k: NutrientKey) => number | null, heroes = 6, leaders = 3): DaySummary {
+	const foods = new Map<string, { ref: string | null; name: string; n: Nutrients }>();
+	for (const e of entries) {
+		const id = e.ref === 'quick' ? `quick:${e.name}` : e.ref;
+		const f = foods.get(id) ?? { ref: e.ref === 'quick' ? null : e.ref, name: e.name, n: empty() };
+		f.n = sum([f.n, e]);
+		foods.set(id, f);
+	}
+	const list = [...foods.values()];
+	const r1 = (x: number) => Math.round(x * 10) / 10;
+	const nutrient = (key: NutrientKey): SummaryNutrient => {
+		const info = NUTRIENTS.find((n) => n.key === key)!;
+		const total = list.reduce((s, f) => s + (f.n[key] ?? 0), 0);
+		const daily = dailyOf(key);
+		const top = list
+			.filter((f) => (f.n[key] ?? 0) > 0)
+			.sort((a, b) => b.n[key]! - a.n[key]!)
+			.slice(0, leaders)
+			.map((f) => ({ ref: f.ref, name: f.name, value: r1(f.n[key]!), share: Math.round((f.n[key]! / total) * 100) }));
+		return { key, label: info.label, unit: info.unit, total: r1(total), daily, pct: daily ? Math.round((total / daily) * 100) : null, limit: !!info.limit, top };
+	};
+	const worth = list
+		.map((f) => {
+			const shares = SUMMARY_GOOD.flatMap((key) => {
+				const d = dailyOf(key);
+				const v = f.n[key] ?? 0;
+				return d && v > 0 ? [{ key, value: r1(v), pct: Math.round((v / d) * 100) }] : [];
+			});
+			const score = shares.reduce((s, x) => s + Math.min(1, x.pct / 100), 0);
+			const best = shares.filter((x) => x.pct >= 5).sort((a, b) => b.pct - a.pct).slice(0, 3);
+			return { ref: f.ref, name: f.name, kcal: Math.round(f.n.kcal ?? 0), score: Math.round(score * 100) / 100, best };
+		})
+		.filter((f) => f.best.length)
+		.sort((a, b) => b.score - a.score)
+		.slice(0, heroes);
+	return {
+		heroes: worth,
+		good: SUMMARY_GOOD.map(nutrient).filter((n) => n.top.length),
+		limits: SUMMARY_LIMIT.map(nutrient).filter((n) => n.top.length)
+	};
+}

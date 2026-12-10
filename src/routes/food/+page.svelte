@@ -17,6 +17,8 @@
 	import AdviceCard from '#lib/food/AdviceCard.svelte';
 	import AdviceSheet from '#lib/food/AdviceSheet.svelte';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import Trophy from '@lucide/svelte/icons/trophy';
+	import DaySummary from '#lib/food/DaySummary.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
@@ -35,6 +37,7 @@
 	let picker = $state<Meal | null>(null);
 	/** «Что съесть» open on this goal */
 	let adviceGoal = $state<AdviceView | null>(null);
+	let summary = $state(false);
 	let editing = $state<Entry | null>(null);
 	let copied = $state<string | null>(null);
 	let kgText = $state('');
@@ -215,6 +218,9 @@
 				{@render bar('Клетчатка', tot.fib, t.fib, 'г', 0, 'fiber')}
 			</div>
 			<div class="produce">{@render bar('Овощи и фрукты', data.produceG, PRODUCE_G, 'г', 0, 'now')}</div>
+			{#if data.entries.length}
+				<button class="daysum" onclick={() => (summary = true)}><Trophy size={18} /><span>Итог дня: кто дал больше всего</span><ChevronRight size={18} /></button>
+			{/if}
 			<details class="all">
 				<summary>Все нутриенты и % дневной нормы</summary>
 				<table>
@@ -303,6 +309,9 @@
 
 {#if picker && data}
 	<FoodPicker meal={picker} date={day} {today} recent={data.recent} favorites={data.favorites} quick={data.quick} custom={data.custom} {post} onclose={() => (picker = null)} />
+{/if}
+{#if summary && data}
+	<DaySummary title="Итог дня · {dayName(day)}" entries={data.entries} favorites={data.favorites.map((f) => f.ref)} dailyOf={(k) => dailyOf(k, NUTRIENTS.find((n) => n.key === k)!.daily)} {post} onclose={() => (summary = false)} />
 {/if}
 {#if adviceGoal}
 	<AdviceSheet open={adviceGoal} date={day} {today} {post} onclose={() => (adviceGoal = null)} />
@@ -515,6 +524,25 @@
 	}
 	.produce {
 		margin-top: 10px;
+	}
+	.daysum {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		min-height: 44px;
+		margin-top: 8px;
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--link);
+		font: inherit;
+		font-size: 14px;
+		text-align: start;
+		cursor: pointer;
+	}
+	.daysum span {
+		flex: 1;
 	}
 	.all summary {
 		min-height: 40px;

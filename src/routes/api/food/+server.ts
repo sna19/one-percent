@@ -34,7 +34,7 @@ export async function POST({ request }) {
 		if (b.action === 'add') {
 			id = addEntry(db, { ...b, date });
 			// written from «Что съесть»: the advice learns it was good
-			if (b.advice === true) adviceTaken(db, b.ref);
+			if (b.advice === true) adviceTaken(db, b.ref, b.goal);
 		} else if (b.action === 'adviceSkip') {
 			if (typeof b.ref !== 'string') error(400, 'expected ref');
 			adviceSkipped(db, b.ref, dayOf(b.today));

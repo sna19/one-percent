@@ -20,7 +20,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import Check from '@lucide/svelte/icons/check';
-	import { amountText, fmt, isoRuns, MEALS, type AdviceItem, type Meal } from '#lib/food.js';
+	import { amountText, fmt, isoRuns, MEALS, type AdviceGoal, type AdviceItem, type Meal } from '#lib/food.js';
 	import FoodTags from './FoodTags.svelte';
 
 	/**
@@ -34,8 +34,10 @@
 		post: (body: Record<string, unknown>) => Promise<{ error: string | null; id?: number }>;
 		/** after a write or a «не сейчас»: the list is asked again */
 		onchange?: () => void;
+		/** the button the ideas came from: a food taken is learned for it */
+		goal?: AdviceGoal;
 	}
-	let { items, meal, post, onchange }: Props = $props();
+	let { items, meal, post, onchange, goal = 'now' }: Props = $props();
 
 	const ICON = { carrot: Carrot, apple: Apple, salad: Salad, bean: Bean, egg: Egg, fish: Fish, milk: Milk, nut: Nut, wheat: Wheat, cherry: Cherry, citrus: Citrus, grape: Grape, leaf: Leaf, drumstick: Drumstick, banana: Banana, candy: Candy, soup: Soup, cup: Coffee };
 	const mealName = $derived(MEALS.find((x) => x.key === meal)!.label.toLowerCase());
@@ -47,7 +49,7 @@
 	async function add(i: AdviceItem) {
 		if (busy) return;
 		busy = true;
-		const r = await post({ action: 'add', meal, ref: i.ref, amount: i.amount, portion: i.portion, advice: true });
+		const r = await post({ action: 'add', meal, ref: i.ref, amount: i.amount, portion: i.portion, advice: true, goal });
 		busy = false;
 		error = r.error;
 		if (!r.error && r.id) done = { id: r.id, text: `${i.name} · ${fmt(i.kcal)} ккал → ${mealName}` };

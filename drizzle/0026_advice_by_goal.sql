@@ -1,0 +1,1 @@
+ALTER TABLE `food_advice` ADD `by_goal` text DEFAULT '{}' NOT NULL;

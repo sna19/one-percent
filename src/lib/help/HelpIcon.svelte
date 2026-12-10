@@ -31,6 +31,7 @@
 	import Camera from '@lucide/svelte/icons/camera';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Candy from '@lucide/svelte/icons/candy';
+	import Trophy from '@lucide/svelte/icons/trophy';
 	import X from '@lucide/svelte/icons/x';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
@@ -71,6 +72,7 @@
 		camera: Camera,
 		sparkles: Sparkles,
 		candy: Candy,
+		trophy: Trophy,
 		x: X
 	};
 	const Icon = $derived(MAP[name]);

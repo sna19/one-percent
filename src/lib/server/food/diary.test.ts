@@ -161,7 +161,7 @@ describe('food diary', () => {
 		const after = adviceFor(db, '2026-12-09', '2026-12-09', 19, 'fiber', 10);
 		expect(after.items.map((i) => i.ref)).not.toContain(first.items[0].ref);
 		const low = after.items.at(-1)!;
-		for (let n = 0; n < 6; n++) adviceTaken(db, low.ref);
+		for (let n = 0; n < 6; n++) adviceTaken(db, low.ref, 'fiber');
 		const taught = adviceFor(db, '2026-12-09', '2026-12-09', 19, 'fiber', 10).items.map((i) => i.ref);
 		expect(taught.indexOf(low.ref)).toBeLessThan(after.items.length - 1);
 		// the owner's own ideas are in the bank, in Russian and Hebrew
@@ -190,6 +190,15 @@ describe('food diary', () => {
 		expect(v.checks.find((c) => c.label === 'Рыба')).toMatchObject({ value: 0, target: 2 });
 		add('скумбрия', 'филе', 1, '2026-12-07');
 		expect(adviceFor(db, '2026-12-09', '2026-12-09', 13, 'vessels', 6).checks.find((c) => c.label === 'Рыба')!.value).toBe(1);
+		// each button picks for its own aim, not for what the day lacks: the leaders differ, and what was taken from one
+		// button does not take over another
+		const goals = ['bp', 'vessels', 'protein', 'k'] as const;
+		const lead = (g: (typeof goals)[number]) => adviceFor(db, '2026-12-09', '2026-12-09', 13, g, 6).items.slice(0, 3).map((i) => i.ref);
+		const before = goals.map(lead);
+		expect(new Set(before.map((l) => l[0])).size).toBe(goals.length);
+		const fiberLead = adviceFor(db, '2026-12-09', '2026-12-09', 13, 'fiber', 6).items[0].ref;
+		for (let n = 0; n < 4; n++) adviceTaken(db, fiberLead, 'fiber');
+		expect(goals.map((g) => lead(g)[0])).toEqual(before.map((l) => l[0]));
 		// sugar: the cookies' sugar counts, the tangerines' does not
 		const sg = adviceFor(db, '2026-12-09', '2026-12-09', 8, 'sugar', 6);
 		const free = sg.checks.find((c) => c.label === 'Сахар добавленный')!;

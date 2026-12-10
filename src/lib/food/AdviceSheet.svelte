@@ -92,7 +92,7 @@
 				{/if}
 			{/if}
 			{#if advice.note}<p class="note">{advice.note}</p>{/if}
-			<AdviceList items={advice.items} {meal} {post} onchange={load} />
+			<AdviceList items={advice.items} {meal} {post} {goal} onchange={load} />
 			{#if aim}
 				<h4>Заменить</h4>
 				<ul class="swaps">
