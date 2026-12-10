@@ -1,7 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { isDateStr, todayStr } from '#lib/dates.js';
 import { getDb } from '#lib/server/db.js';
-import { addEntry, archiveCustom, copyMeal, dayData, deleteEntry, quickAdd, saveCustom, saveProfile, setWeight, updateEntry } from '#lib/server/food/diary.js';
+import { addEntry, archiveCustom, copyMeal, dayData, deleteEntry, quickAdd, saveCustom, saveProfile, setFavorite, setWeight, updateEntry } from '#lib/server/food/diary.js';
 import { adviceSkipped, adviceTaken } from '#lib/server/food/advice.js';
 import { InputError } from '#lib/server/settings.js';
 
@@ -10,7 +10,7 @@ import { InputError } from '#lib/server/settings.js';
  * POST { action, date, today, … }: 'add' { meal, ref, amount, portion } | 'quick' { meal, kcal, p?, f?, c?, name? } |
  * 'update' { id, amount?, portion?, meal?, kcal? } | 'delete' { id } | 'copy' { from, meal? } | 'weight' { kg } |
  * 'profile' { … } | 'custom' { id?, … } | 'archiveCustom' { id } | 'adviceSkip' { ref } («не сейчас»); 'add' with
- * `advice: true` — taken from «Что съесть». `hour` (GET and POST) — the phone's hour: today gets its advice.
+ * `advice: true` — taken from «Что съесть»; 'favorite' { ref, on } — a food starred or not. `hour` (GET and POST) — the phone's hour: today gets its advice.
  * Answers with the day again (and `id` of what was made).
  */
 const dayOf = (v: unknown) => (isDateStr(v) ? v : todayStr());
@@ -47,6 +47,7 @@ export async function POST({ request }) {
 		else if (b.action === 'profile') saveProfile(db, b);
 		else if (b.action === 'custom') id = saveCustom(db, b);
 		else if (b.action === 'archiveCustom') archiveCustom(db, b.id);
+		else if (b.action === 'favorite') setFavorite(db, b.ref, b.on);
 		else error(400, 'unknown action');
 		return json({ ...dayData(db, date, dayOf(b.today), hourOf(b.hour)), id });
 	} catch (e) {

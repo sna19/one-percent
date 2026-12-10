@@ -440,6 +440,15 @@ export const foodLog = sqliteTable('food_log', {
 	createdAt: createdAt()
 });
 
+/**
+ * A favourite food (owner 10.12.2026: «пометить избранные продукты, чтобы ими пользоваться постоянно — я их только и
+ * ем»): starred, it comes first in «Недавние» and has a tab of its own. `ref` as in the diary.
+ */
+export const foodFavorites = sqliteTable('food_favorites', {
+	ref: text('ref').primaryKey(),
+	createdAt: createdAt()
+});
+
 /** one weighing a day, the morning's */
 export const bodyWeights = sqliteTable('body_weights', {
 	date: text('date').primaryKey(),

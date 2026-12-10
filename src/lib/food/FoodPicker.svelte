@@ -13,6 +13,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Camera from '@lucide/svelte/icons/camera';
+	import Star from '@lucide/svelte/icons/star';
 	import Sheet from '#lib/Sheet.svelte';
 	import AmountForm from './AmountForm.svelte';
 	import CustomFoodForm from './CustomFoodForm.svelte';
@@ -31,25 +32,40 @@
 	 * «Новый продукт» — from a label, typed or photographed (the camera beside the search: a food not in the bank is
 	 * one photo away). Hebrew names find the everyday foods too. The sheet stays open for the next food of the meal.
 	 * A sweet food, a salty one, a fatty snack brings up better ones beside it — before it is written, and after a
-	 * one-tap «+», with «Отменить» for it.
+	 * one-tap «+», with «Отменить» for it. A star marks a food eaten all the time (owner 10.12.2026): the starred come
+	 * first in «Недавние», and the star tab before it holds them alone; a search shows only what it found.
 	 */
 	interface Props {
 		meal: Meal;
 		date: DateStr;
 		today: DateStr;
 		recent: Recent[];
+		/** the starred foods, as «Недавние» shows them */
+		favorites: Recent[];
 		quick: QuickFood[];
 		custom: FoodView[];
 		post: (body: Record<string, unknown>) => Promise<{ error: string | null; id?: number }>;
 		onclose: () => void;
 	}
-	let { meal: m0, date, today, recent, quick, custom, post, onclose }: Props = $props();
+	let { meal: m0, date, today, recent, favorites, quick, custom, post, onclose }: Props = $props();
 
 	// svelte-ignore state_referenced_locally
 	let meal = $state<Meal>(m0);
 	let view = $state<'list' | 'amount' | 'quick' | 'custom'>('list');
 	// svelte-ignore state_referenced_locally
-	let list = $state<'recent' | 'mine' | 'all'>(recent.length ? 'recent' : 'all');
+	let list = $state<'fav' | 'recent' | 'mine' | 'all'>(recent.length || favorites.length ? 'recent' : 'all');
+	const starred = $derived(new Set(favorites.map((r) => r.ref)));
+	/** «Недавние»: the starred first, then what was eaten before and is not starred */
+	const others = $derived(recent.filter((r) => !starred.has(r.ref)));
+	/** the star changes at once; the server's answer brings the lists */
+	let flip = $state<Record<string, boolean>>({});
+	const isStar = (ref: string) => flip[ref] ?? starred.has(ref);
+	async function star(ref: string) {
+		const on = !isStar(ref);
+		flip[ref] = on;
+		error = (await post({ action: 'favorite', ref, on })).error;
+		delete flip[ref];
+	}
 	let q = $state('');
 	let found = $state<FoodView[] | null>(null);
 	let searching = $state(false);
@@ -148,6 +164,23 @@
 	const title = $derived(view === 'quick' ? 'Калории без продукта' : view === 'custom' ? (editCustom ? 'Свой продукт' : 'Новый продукт') : `Добавить · ${mealLabel}`);
 </script>
 
+{#snippet starBtn(ref: string, name: string)}
+	{@const on = isStar(ref)}
+	<button class="mini star" class:on onclick={() => star(ref)} aria-pressed={on} aria-label="{on ? 'Убрать из избранного' : 'В избранное'}: {name}" title={on ? 'Убрать из избранного' : 'В избранное'}><Star size={18} /></button>
+{/snippet}
+
+{#snippet recentRow(r: Recent)}
+	<li class="frow">
+		<button class="pick" onclick={() => open(r.ref, r.amount, r.portion)}>
+			<span class="fn" dir="auto">{r.name}</span>
+			<small>{amountText(r.amount, r.portion, r.grams)} · {fmt(r.kcal)} ккал</small>
+			<FoodTags tags={r.tags} limit={3} />
+		</button>
+		{@render starBtn(r.ref, r.name)}
+		<button class="add" onclick={() => addRecent(r)} aria-label="Добавить как в прошлый раз: {r.name}" title="Как в прошлый раз"><Plus size={20} /></button>
+	</li>
+{/snippet}
+
 {#snippet row(f: FoodView)}
 	<li class="frow">
 		<button class="pick" onclick={() => open(f.ref)}>
@@ -155,6 +188,7 @@
 			<small>{hint(f)}{#if f.sub}{' · '}<bdi>{f.sub}</bdi>{/if}</small>
 			<FoodTags tags={f.tags} limit={3} />
 		</button>
+		{@render starBtn(f.ref, f.name)}
 		{#if f.source === 'custom'}
 			<button class="mini" onclick={() => ((editCustom = f), (view = 'custom'))} aria-label="Изменить продукт: {f.name}" title="Изменить"><Pencil size={18} /></button>
 		{/if}
@@ -264,23 +298,24 @@
 		{:else}
 			<QuickAdd {quick} {meal} {post} />
 			<div class="seg" role="tablist" aria-label="Список">
+				<button role="tab" class="favtab" aria-selected={list === 'fav'} class:on={list === 'fav'} onclick={() => (list = 'fav')} aria-label="Избранное" title="Избранное"><Star size={18} /></button>
 				<button role="tab" aria-selected={list === 'recent'} class:on={list === 'recent'} onclick={() => (list = 'recent')}>Недавние</button>
 				<button role="tab" aria-selected={list === 'mine'} class:on={list === 'mine'} onclick={() => (list = 'mine')}>Мои</button>
 				<button role="tab" aria-selected={list === 'all'} class:on={list === 'all'} onclick={() => (list = 'all')}>Продукты</button>
 			</div>
-			{#if list === 'recent'}
-				{#if recent.length}
+			{#if list === 'fav'}
+				{#if favorites.length}
 					<ul class="list">
-						{#each recent as r (r.ref + r.name)}
-							<li class="frow">
-								<button class="pick" onclick={() => open(r.ref, r.amount, r.portion)}>
-									<span class="fn" dir="auto">{r.name}</span>
-									<small>{amountText(r.amount, r.portion, r.grams)} · {fmt(r.kcal)} ккал</small>
-									<FoodTags tags={r.tags} limit={3} />
-								</button>
-								<button class="add" onclick={() => addRecent(r)} aria-label="Добавить как в прошлый раз: {r.name}" title="Как в прошлый раз"><Plus size={20} /></button>
-							</li>
-						{/each}
+						{#each favorites as r (r.ref)}{@render recentRow(r)}{/each}
+					</ul>
+				{:else}
+					<p class="muted center">Отметьте <Star size={14} /> продукты, которые едите постоянно: они будут здесь и первыми в «Недавних».</p>
+				{/if}
+			{:else if list === 'recent'}
+				{#if recent.length || favorites.length}
+					<ul class="list">
+						{#each favorites as r (r.ref)}{@render recentRow(r)}{/each}
+						{#each others as r (r.ref + r.name)}{@render recentRow(r)}{/each}
 					</ul>
 				{:else}
 					<p class="muted center">Здесь появится то, что вы едите, — чтобы записывать одним касанием.</p>
@@ -446,6 +481,27 @@
 	}
 	.mini {
 		color: var(--muted);
+	}
+	.star.on {
+		color: #e0a100;
+	}
+	.star.on :global(svg) {
+		fill: currentColor;
+	}
+	/* the star tab: a short way to the favourites, before «Недавние» */
+	.seg .favtab {
+		flex: 0 0 48px;
+		display: grid;
+		place-items: center;
+	}
+	.seg .favtab.on {
+		color: #e0a100;
+	}
+	.seg .favtab.on :global(svg) {
+		fill: currentColor;
+	}
+	.center :global(svg) {
+		vertical-align: -2px;
 	}
 	.muted {
 		color: var(--muted);

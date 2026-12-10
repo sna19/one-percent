@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Scale from '@lucide/svelte/icons/scale';
 	import Copy from '@lucide/svelte/icons/copy';
@@ -19,7 +20,7 @@
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
-	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, type AdviceGoal, type AdviceView, type DayData, type Entry, type Meal } from '#lib/food.js';
+	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, sum, type AdviceGoal, type AdviceView, type DayData, type Entry, type Meal } from '#lib/food.js';
 
 	/**
 	 * «Питание» (owner 9.12.2026: «только когда записываются калории — есть контроль»). The day: what is left of the
@@ -38,7 +39,28 @@
 	let copied = $state<string | null>(null);
 	let kgText = $state('');
 
+	/**
+	 * The meals' protein, fat and carbs (owner 10.12.2026: «в заголовке каждого нет, сколько белка, углеводов, жиров —
+	 * это важно… по нажатию на калории раскрыть»): a tap on a meal's calories opens the line under every meal, and
+	 * the choice is kept on the device — one who reads them once reads them every day.
+	 */
+	const MACROS = 'food-meal-macros';
+	let macros = $state(false);
+	function toggleMacros() {
+		macros = !macros;
+		try {
+			localStorage.setItem(MACROS, macros ? '1' : '');
+		} catch {
+			/* a private window: until the page is left */
+		}
+	}
+
 	onMount(() => {
+		try {
+			macros = !!localStorage.getItem(MACROS);
+		} catch {
+			/* nothing kept */
+		}
 		load().then(() => nav.restore(keyOf(page.url)));
 		const wake = () => {
 			if (document.visibilityState !== 'visible') return;
@@ -227,9 +249,21 @@
 			<section class="card meal">
 				<div class="mh">
 					<h2>{m.label}</h2>
-					<span class="muted num">{list.length ? `${fmt(mealKcal(m.key))} ккал` : ''}</span>
+					{#if list.length}
+						<button class="mk num" aria-expanded={macros} onclick={toggleMacros} aria-label="{m.label}: {fmt(mealKcal(m.key))} ккал — {macros ? 'скрыть' : 'показать'} белки, жиры, углеводы" title="Белки, жиры, углеводы">
+							{fmt(mealKcal(m.key))} ккал<span class="chev" class:up={macros}><ChevronDown size={15} /></span>
+						</button>
+					{/if}
 					<button class="icon" onclick={() => (picker = m.key)} aria-label="Добавить: {m.label}" title="Добавить"><Plus size={22} /></button>
 				</div>
+				{#if macros && list.length}
+					{@const n = sum(list)}
+					<p class="macros num" aria-label="{m.label}: белки {fmt(n.p)} г, жиры {fmt(n.f)} г, углеводы {fmt(n.c)} г">
+						<span>Белки <b>{fmt(n.p)}</b> г</span>
+						<span>Жиры <b>{fmt(n.f)}</b> г</span>
+						<span>Углеводы <b>{fmt(n.c)}</b> г</span>
+					</p>
+				{/if}
 				{#if list.length}
 					<ul>
 						{#each list as e (e.id)}
@@ -268,7 +302,7 @@
 </main>
 
 {#if picker && data}
-	<FoodPicker meal={picker} date={day} {today} recent={data.recent} quick={data.quick} custom={data.custom} {post} onclose={() => (picker = null)} />
+	<FoodPicker meal={picker} date={day} {today} recent={data.recent} favorites={data.favorites} quick={data.quick} custom={data.custom} {post} onclose={() => (picker = null)} />
 {/if}
 {#if adviceGoal}
 	<AdviceSheet open={adviceGoal} date={day} {today} {post} onclose={() => (adviceGoal = null)} />
@@ -541,6 +575,38 @@
 	}
 	.mh h2 {
 		flex: 1;
+	}
+	/* a meal's calories open its protein, fat and carbs */
+	.mk {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		min-height: 36px;
+		padding: 0 2px;
+		border: none;
+		background: none;
+		color: var(--muted);
+		font: inherit;
+		font-size: 15px;
+		cursor: pointer;
+	}
+	.chev {
+		display: inline-flex;
+		transition: transform 0.15s;
+	}
+	.chev.up {
+		transform: rotate(180deg);
+	}
+	.macros {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 14px;
+		margin: 0 0 4px;
+		font-size: 13px;
+		color: var(--muted);
+	}
+	.macros b {
+		color: var(--text);
 	}
 	.mh .icon {
 		margin: -6px -10px -6px 0;

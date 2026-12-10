@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../db.js';
-import { addEntry, adviceFor, copyMeal, dayData, deleteEntry, quickAdd, recentFoods, saveCustom, saveProfile, searchFoods, setWeight, updateEntry } from './diary.js';
+import { addEntry, adviceFor, copyMeal, dayData, deleteEntry, quickAdd, recentFoods, saveCustom, saveProfile, searchFoods, setFavorite, setWeight, updateEntry } from './diary.js';
 import { searchCatalog } from './catalog.js';
 import { adviceSkipped, adviceTaken } from './advice.js';
 
@@ -95,6 +95,28 @@ describe('food diary', () => {
 		d = dayData(db, '2026-12-09', '2026-12-09');
 		expect(d.entries.map((e) => e.name)).toEqual(['Ресторан', 'Хлеб «Тестовый»']);
 		expect(recentFoods(db, '2026-12-09')[0]).toMatchObject({ name: 'Хлеб «Тестовый»', times: 2, amount: 2, portion: 'ломтик' });
+	});
+	it('favourites: as eaten last, or the usual portion; the most eaten first; a quick entry is no food', () => {
+		const { db } = openDb(':memory:');
+		const bread = saveCustom(db, { name: 'Хлеб «Тестовый»', kcal: 240, p: 9, f: 2, c: 45, portions: [{ label: 'ломтик', grams: 30 }] });
+		const curd = saveCustom(db, { name: 'Творог «Тестовый»', kcal: 100, p: 18, f: 2, c: 3 });
+		const egg = saveCustom(db, { name: 'Яйцо «Тестовое»', kcal: 150, p: 13, f: 10, c: 1, portions: [{ label: 'шт', grams: 50 }] });
+		addEntry(db, { date: '2026-12-08', meal: 'breakfast', ref: `custom:${curd}`, amount: 200, portion: '' });
+		addEntry(db, { date: '2026-12-09', meal: 'breakfast', ref: `custom:${curd}`, amount: 150, portion: '' });
+		setFavorite(db, `custom:${bread}`, true);
+		setFavorite(db, `custom:${egg}`, true);
+		setFavorite(db, `custom:${curd}`, true);
+		setFavorite(db, `custom:${curd}`, true);
+		const f = dayData(db, '2026-12-09', '2026-12-09').favorites;
+		expect(f.map((r) => [r.name, r.times, r.amount, r.portion, r.kcal])).toEqual([
+			['Творог «Тестовый»', 2, 150, '', 150],
+			['Хлеб «Тестовый»', 0, 1, 'ломтик', 72],
+			['Яйцо «Тестовое»', 0, 1, 'шт', 75]
+		]);
+		setFavorite(db, `custom:${bread}`, false);
+		expect(dayData(db, '2026-12-09', '2026-12-09').favorites).toHaveLength(2);
+		expect(() => setFavorite(db, 'quick', true)).toThrow();
+		expect(() => setFavorite(db, 'custom:999', true)).toThrow();
 	});
 	it('targets come from the profile and the weight trend', () => {
 		const { db } = openDb(':memory:');

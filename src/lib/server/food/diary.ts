@@ -29,7 +29,7 @@ import {
 	type TrendPoint
 } from '../../food.js';
 import type { Db } from '../db.js';
-import { bodyWeights, customFoods, foodLog, foodProfile } from '../schema.js';
+import { bodyWeights, customFoods, foodFavorites, foodLog, foodProfile } from '../schema.js';
 import { InputError } from '../settings.js';
 import { catalogFood, everyday, norm, searchCatalog } from './catalog.js';
 import { adviceOf, type AdviceInput } from './advice.js';
@@ -260,6 +260,45 @@ export function recentFoods(db: Db, today: DateStr, limit = 30): Recent[] {
 		.map(({ e, ...r }) => ({ ...r, tags: entryTags(db, e, kinds) }));
 }
 
+// ── the favourites (owner 10.12.2026: «пометить избранные продукты… они будут помечены звёздочкой и появляться первыми») ──
+
+export const favoriteRefs = (db: Db): string[] =>
+	db.select({ ref: foodFavorites.ref }).from(foodFavorites).orderBy(asc(foodFavorites.createdAt)).all().map((r) => r.ref);
+
+/** a food starred or not: one known to the bank or the owner's own; a quick entry has no food to star */
+export function setFavorite(db: Db, ref: unknown, on: unknown) {
+	if (typeof ref !== 'string' || ref === 'quick' || !foodOf(db, ref)) throw new InputError('Нет такого продукта');
+	if (on === false) db.delete(foodFavorites).where(eq(foodFavorites.ref, ref)).run();
+	else db.insert(foodFavorites).values({ ref }).onConflictDoNothing().run();
+}
+
+/**
+ * The favourites as «Недавние» shows them: each as it was eaten last (so «+» writes it as last time), or — never
+ * eaten — its usual portion; the most eaten in 90 days first, then the rest in the order they were starred.
+ */
+export function favoriteFoods(db: Db, today: DateStr): Recent[] {
+	const kinds = new Map<string, FoodKind>();
+	const out: Recent[] = [];
+	for (const ref of favoriteRefs(db)) {
+		const e = db.select().from(foodLog).where(eq(foodLog.ref, ref)).orderBy(desc(foodLog.date), desc(foodLog.id)).get();
+		const times = db
+			.select({ n: sql<number>`count(*)` })
+			.from(foodLog)
+			.where(and(eq(foodLog.ref, ref), gte(foodLog.date, addDays(today, -90))))
+			.get()!.n;
+		if (e) {
+			out.push({ ref, name: e.name, amount: e.amount, portion: e.portion, grams: e.grams, kcal: e.kcal, meal: e.meal, times, tags: entryTags(db, e, kinds) });
+			continue;
+		}
+		const f = foodOf(db, ref);
+		if (!f) continue;
+		const p = f.portions[0];
+		const grams = p?.grams ?? 100;
+		out.push({ ref, name: f.name, amount: p ? 1 : 100, portion: p?.label ?? '', grams: p ? grams : null, kcal: Math.round(((f.per100.kcal ?? 0) * grams) / 100), meal: 'snack', times: 0, tags: f.tags });
+	}
+	return out.map((r, i) => ({ r, i })).sort((a, b) => b.r.times - a.r.times || a.i - b.i).map((x) => x.r);
+}
+
 /**
  * One tap, no search (owner 9.12.2026: «быструю возможность добавления овощей… Иначе все время искать — жестко»):
  * the salad, the cooked vegetables, a fruit — they move potassium and fibre — and the dressing apart, since a spoon of
@@ -411,6 +450,7 @@ export function dayData(db: Db, date: DateStr, today: DateStr, hour: number | nu
 		produceG: produceG(entries),
 		body,
 		recent,
+		favorites: favoriteFoods(db, today),
 		quick: quickFoods(),
 		custom: customList(db),
 		advice: hour !== null && date === today ? adviceOf(db, adviceInput(db, date, today, hour, entries, recent), 'now', 3) : null,

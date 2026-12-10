@@ -460,6 +460,8 @@ export interface DayData {
 	produceG: number;
 	body: Body;
 	recent: Recent[];
+	/** the starred foods, as «Недавние» shows them: first, and in a tab of their own */
+	favorites: Recent[];
 	quick: QuickFood[];
 	custom: FoodView[];
 	/** «Что съесть сейчас»: for today only (the hour comes from the phone) */
