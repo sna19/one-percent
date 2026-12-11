@@ -1,12 +1,13 @@
 import { error, json } from '@sveltejs/kit';
 import { getDb } from '#lib/server/db.js';
-import { addReading, archiveFactor, deleteReading, orderFactors, pressureData, saveFactor, setDay, updateReading } from '#lib/server/pressure.js';
+import { addReading, archiveFactor, deleteEvent, deleteReading, orderFactors, pressureData, saveEvent, saveFactor, setDay, updateReading } from '#lib/server/pressure.js';
 import { InputError } from '#lib/server/settings.js';
 
 /**
  * Blood pressure. GET — every reading and day. POST { action: 'add', …reading } | { action: 'update', id, …reading } |
  * { action: 'delete', id } | { action: 'day', date, note?, values?: { [factorId]: value | null } } |
- * { action: 'factor', id?, …factor } | { action: 'archive', id, on } | { action: 'order', ids }; answers with everything again.
+ * { action: 'factor', id?, …factor } | { action: 'archive', id, on } | { action: 'order', ids } |
+ * { action: 'event', id?, date, label } | { action: 'eventDelete', id }; answers with everything again.
  */
 export function GET() {
 	return json(pressureData(getDb()));
@@ -24,6 +25,8 @@ export async function POST({ request }) {
 		else if (b.action === 'factor') saveFactor(db, b);
 		else if (b.action === 'archive') archiveFactor(db, b.id, b.on !== false);
 		else if (b.action === 'order') orderFactors(db, b.ids);
+		else if (b.action === 'event') saveEvent(db, b);
+		else if (b.action === 'eventDelete') deleteEvent(db, b.id);
 		else error(400, 'unknown action');
 		return json(pressureData(db));
 	} catch (e) {

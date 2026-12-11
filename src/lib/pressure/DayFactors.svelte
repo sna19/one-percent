@@ -14,17 +14,20 @@
 		values: Map<number, number>;
 		note: string | null;
 		onchange: (patch: { values?: Record<number, number | null>; note?: string | null }) => void;
+		/** where an unset number starts: the last weighing for the shared weight */
+		start?: Map<number, number>;
 	}
-	let { factors, values, note, onchange }: Props = $props();
+	let { factors, values, note, onchange, start }: Props = $props();
 	// svelte-ignore state_referenced_locally
 	let text = $state(note ?? '');
 	$effect(() => {
 		text = note ?? '';
 	});
-	const round = (f: Factor, v: number) => Math.min(f.max, Math.max(f.min, Math.round((v - f.min) / f.step) * f.step + f.min));
-	/** from «—» the first step goes to a usual value: one above the floor, or just above a «less is worse» threshold */
-	const startUp = (f: Factor) => round(f, f.direction === 'below' ? f.threshold + 1 : f.min + f.step);
-	const startDown = (f: Factor) => round(f, f.direction === 'below' ? f.threshold : f.min);
+	/** on the step, inside the range; tenths kept clean (85.3, not 85.30000000000001) */
+	const round = (f: Factor, v: number) => Math.min(f.max, Math.max(f.min, +(Math.round((v - f.min) / f.step) * f.step + f.min).toFixed(6)));
+	/** from «—» the first step goes to a usual value: the last one known (the weight), one above the floor, or just above a «less is worse» threshold */
+	const startUp = (f: Factor) => round(f, start?.get(f.id) ?? (f.direction === 'below' ? f.threshold + 1 : f.min + f.step));
+	const startDown = (f: Factor) => round(f, start?.get(f.id) ?? (f.direction === 'below' ? f.threshold : f.min));
 	const set = (f: Factor, v: number | null) => onchange({ values: { [f.id]: v } });
 	const any = $derived(factors.some((f) => values.has(f.id)));
 	function typed(f: Factor, raw: string) {

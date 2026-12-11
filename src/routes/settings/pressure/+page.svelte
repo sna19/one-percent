@@ -76,6 +76,8 @@
 		}
 	}
 
+	/** the factor edited is the weight shared with «Питание»: its kind and range are not his to change */
+	const shared = $derived(draft?.id != null && factors.find((x) => x.id === draft!.id)?.source === 'weight');
 	function edit(f: Factor) {
 		range = false;
 		draft = {
@@ -135,7 +137,7 @@
 	}
 	const summaryOf = (f: Factor) =>
 		[
-			f.kind === 'number' ? `${KIND_LABEL.number}, ${str(f.min)}–${str(f.max)}${f.unit ? ` ${f.unit}` : ''}` : f.kind === 'scale' ? `${KIND_LABEL.scale}, ${f.levels?.length ?? 0} ур.` : KIND_LABEL.yesno,
+			f.source === 'weight' ? 'кг, общий с «Питанием»' : f.kind === 'number' ? `${KIND_LABEL.number}, ${str(f.min)}–${str(f.max)}${f.unit ? ` ${f.unit}` : ''}` : f.kind === 'scale' ? `${KIND_LABEL.scale}, ${f.levels?.length ?? 0} ур.` : KIND_LABEL.yesno,
 			`с ним: ${thresholdLabel(f)}${f.lagDays ? ` и ${f.lagDays} дн. после` : ''}`,
 			f.onChart ? 'на графике' : ''
 		]
@@ -160,7 +162,9 @@
 		</label>
 		<div class="field">
 			<span>Вид замера</span>
-			{#if d.id !== null && used.has(d.id)}
+			{#if shared}
+				<p class="muted">Вес в кг — общий с «Питанием»: одно взвешивание в день, записать можно здесь или там, на обоих графиках одно и то же.</p>
+			{:else if d.id !== null && used.has(d.id)}
 				<p class="muted">{KIND_LABEL[d.kind]} — у фактора уже есть отметки, вид не меняется.</p>
 			{:else}
 				<div class="seg" role="radiogroup" aria-label="Вид замера">
@@ -183,6 +187,7 @@
 					<span class="muted">{d.unit}</span>
 				</div>
 			</div>
+			{#if !shared}
 			<button type="button" class="fold" aria-expanded={range} onclick={() => (range = !range)}>
 				<ChevronDown size={16} class={range ? 'up' : ''} />Диапазон и шаг: {d.min}–{d.max}{d.unit ? ` ${d.unit}` : ''}, шаг {d.step}
 			</button>
@@ -193,6 +198,7 @@
 					<label class="field"><span>Шаг</span><input inputmode="decimal" bind:value={d.step} /></label>
 					<label class="field"><span>Единица</span><input bind:value={d.unit} maxlength="10" placeholder="ч, чаш" /></label>
 				</div>
+			{/if}
 			{/if}
 		{:else if d.kind === 'scale'}
 			<label class="field">

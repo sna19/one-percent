@@ -33,6 +33,8 @@
 	import Candy from '@lucide/svelte/icons/candy';
 	import Trophy from '@lucide/svelte/icons/trophy';
 	import X from '@lucide/svelte/icons/x';
+	import Maximize2 from '@lucide/svelte/icons/maximize-2';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -73,7 +75,9 @@
 		sparkles: Sparkles,
 		candy: Candy,
 		trophy: Trophy,
-		x: X
+		x: X,
+		maximize: Maximize2,
+		trash: Trash2
 	};
 	const Icon = $derived(MAP[name]);
 </script>

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { avg, effects, factorDays, over, periodFrom, readingError, sittings, slotOf, summary, thresholdLabel, valueLabel, type Factor, type Reading } from './pressure.js';
+import { avg, effects, rolling7, factorDays, over, periodFrom, readingError, sittings, slotOf, summary, thresholdLabel, valueLabel, type Factor, type Reading } from './pressure.js';
 
 let id = 0;
-const r = (date: string, time: string, sys: number, dia: number, pulse: number | null = null): Reading => ({ id: ++id, date, slot: slotOf(time), time, sys, dia, pulse, note: null });
-const factor = (id: number, x: Partial<Factor>): Factor => ({ id, name: `f${id}`, kind: 'number', unit: '', min: 0, max: 10, step: 1, levels: null, direction: 'above', threshold: 1, lagDays: 0, onChart: true, sortOrder: id, archivedAt: null, ...x });
+const r = (date: string, time: string, sys: number, dia: number, pulse: number | null = null): Reading => ({ id: ++id, date, slot: slotOf(time), time, sys, dia, pulse, note: null, invalid: false });
+const factor = (id: number, x: Partial<Factor>): Factor => ({ id, name: `f${id}`, kind: 'number', unit: '', min: 0, max: 10, step: 1, levels: null, direction: 'above', threshold: 1, lagDays: 0, onChart: true, sortOrder: id, archivedAt: null, source: null, ...x });
 
 describe('pressure', () => {
 	it('a reading before two is the morning one', () => {
@@ -72,8 +72,37 @@ describe('pressure', () => {
 		expect(thresholdLabel(factor(2, { kind: 'scale', levels: ['спокойно', 'немного', 'сильно'] }))).toBe('«немного» и сильнее');
 	});
 	it('shows how far over the aim', () => {
-		expect(over({ sys: 128, dia: 84 })).toBe('+8/+4');
-		expect(over({ sys: 125, dia: 78 })).toBe('+5/−2');
-		expect(over({ sys: 120, dia: 80 })).toBeNull();
+		// the aim is below 130/80 (owner 11.12.2026): 128/84 is over by the lower number only
+		expect(over({ sys: 128, dia: 84 })).toBe('−2/+4');
+		expect(over({ sys: 135, dia: 78 })).toBe('+5/−2');
+		expect(over({ sys: 125, dia: 78 })).toBeNull();
+		expect(over({ sys: 120, dia: 80 })).toBe('−10/0');
+	});
+	it('leaves a reading not at rest out of the means, but keeps it grey', () => {
+		const a = r('2026-12-03', '07:40', 150, 95, 90);
+		const b = r('2026-12-03', '07:42', 126, 82, 70);
+		const c = r('2026-12-03', '07:45', 122, 78, 66);
+		a.invalid = true;
+		const [s] = sittings([a, b, c]);
+		expect([s.sys, s.dia, s.n, s.invalid]).toEqual([124, 80, 2, false]);
+		expect([s.min, s.max]).toEqual([{ sys: 122, dia: 78 }, { sys: 126, dia: 82 }]);
+		const bad = r('2026-12-03', '20:00', 160, 100);
+		bad.invalid = true;
+		const all = sittings([a, b, c, bad]);
+		expect(all[1].invalid).toBe(true);
+		expect(all[1].sys).toBe(160);
+		expect(summary(all, '2026-12-03', '2026-12-03').sittings).toBe(1);
+	});
+	it('the mean of seven days: the day and the six before, from three sittings', () => {
+		const late = r('2026-12-09', '20:00', 170, 100);
+		late.invalid = true;
+		const list = sittings([r('2026-12-01', '07:00', 130, 80), r('2026-12-02', '07:00', 120, 80), r('2026-12-04', '07:00', 140, 90), r('2026-12-08', '07:00', 120, 80), r('2026-12-09', '07:00', 110, 70), late]);
+		const days = ['2026-12-02', '2026-12-04', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-16'];
+		expect(rolling7(list, days).map((x) => [x.date, x.sys, x.dia, x.n])).toEqual([
+			['2026-12-04', 130, 83, 3],
+			['2026-12-08', 127, 83, 3],
+			['2026-12-09', 123, 80, 3],
+			['2026-12-10', 123, 80, 3]
+		]);
 	});
 });

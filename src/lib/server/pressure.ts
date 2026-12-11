@@ -1,8 +1,9 @@
 import { and, asc, count, eq } from 'drizzle-orm';
 import { isDateStr } from '../dates.js';
-import { readingError, type BpDay, type Factor, type FactorKind, type FactorValue, type Reading, type Slot } from '../pressure.js';
+import { readingError, WEIGHT, type BpDay, type BpEvent, type Factor, type FactorKind, type FactorValue, type Reading, type Slot } from '../pressure.js';
 import type { Db } from './db.js';
-import { bpDays, bpFactors, bpFactorValues, bpReadings } from './schema.js';
+import { bodyWeights, bpDays, bpEvents, bpFactors, bpFactorValues, bpReadings } from './schema.js';
+import { setWeight } from './food/diary.js';
 import { InputError } from './settings.js';
 
 /** Blood pressure: the readings as taken, the days' notes and the factors' values. A year is a few thousand rows: all at once. */
@@ -12,6 +13,7 @@ export interface PressureData {
 	/** all of them, the deleted ones too (marked): their history stays */
 	factors: Factor[];
 	values: FactorValue[];
+	events: BpEvent[];
 }
 
 export function factorList(db: Db): Factor[] {
@@ -23,12 +25,26 @@ export function factorList(db: Db): Factor[] {
 		.map(({ createdAt: _, levels, ...f }) => ({ ...f, levels: levels ? (JSON.parse(levels) as string[]) : null }));
 }
 
+/**
+ * The factors' values by day; the weight factor's are the body weighings (`body_weights`), the one record «Питание»
+ * keeps too — what was written into it before it was linked stays in its table, unread.
+ */
+function factorValues(db: Db, factors: Factor[]): FactorValue[] {
+	const weight = factors.find((f) => f.source === 'weight');
+	const own = db.select().from(bpFactorValues).orderBy(asc(bpFactorValues.date)).all();
+	if (!weight) return own;
+	const kg = db.select({ date: bodyWeights.date, kg: bodyWeights.kg }).from(bodyWeights).all();
+	return [...own.filter((v) => v.factorId !== weight.id), ...kg.map((w) => ({ date: w.date, factorId: weight.id, value: w.kg }))].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export function pressureData(db: Db): PressureData {
+	const factors = factorList(db);
 	return {
 		readings: db.select().from(bpReadings).orderBy(asc(bpReadings.date), asc(bpReadings.time), asc(bpReadings.id)).all().map(({ createdAt: _, ...r }) => r),
 		days: db.select().from(bpDays).orderBy(asc(bpDays.date)).all(),
-		factors: factorList(db),
-		values: db.select().from(bpFactorValues).orderBy(asc(bpFactorValues.date)).all()
+		factors,
+		values: factorValues(db, factors),
+		events: db.select({ id: bpEvents.id, date: bpEvents.date, label: bpEvents.label }).from(bpEvents).orderBy(asc(bpEvents.date), asc(bpEvents.id)).all()
 	};
 }
 
@@ -40,6 +56,7 @@ export interface ReadingInput {
 	dia: unknown;
 	pulse?: unknown;
 	note?: unknown;
+	invalid?: unknown;
 }
 function clean(b: ReadingInput) {
 	if (!isDateStr(b.date)) throw new InputError('Неверная дата');
@@ -49,7 +66,7 @@ function clean(b: ReadingInput) {
 	const err = readingError({ sys: b.sys, dia: b.dia, pulse });
 	if (err) throw new InputError(err);
 	const note = typeof b.note === 'string' && b.note.trim() ? b.note.trim().slice(0, 500) : null;
-	return { date: b.date, slot: b.slot as Slot, time: b.time, sys: b.sys as number, dia: b.dia as number, pulse: pulse as number | null, note };
+	return { date: b.date, slot: b.slot as Slot, time: b.time, sys: b.sys as number, dia: b.dia as number, pulse: pulse as number | null, note, invalid: b.invalid === true };
 }
 
 export function addReading(db: Db, b: ReadingInput): number {
@@ -65,6 +82,24 @@ export function updateReading(db: Db, id: unknown, b: ReadingInput) {
 export function deleteReading(db: Db, id: unknown) {
 	if (!Number.isInteger(id)) throw new InputError('Неверный идентификатор');
 	db.delete(bpReadings).where(eq(bpReadings.id, id as number)).run();
+}
+
+/** An event: a day (ahead too) and a few words; with an id — changed. */
+export function saveEvent(db: Db, b: { id?: unknown; date?: unknown; label?: unknown }): number {
+	if (!isDateStr(b.date)) throw new InputError('Неверная дата');
+	const label = typeof b.label === 'string' ? b.label.trim().slice(0, 60) : '';
+	if (!label) throw new InputError('Что было — хотя бы слово');
+	if (b.id !== undefined && b.id !== null) {
+		if (!Number.isInteger(b.id)) throw new InputError('Неверный идентификатор');
+		const n = db.update(bpEvents).set({ date: b.date, label }).where(eq(bpEvents.id, b.id as number)).run().changes;
+		if (!n) throw new InputError('Событие не найдено');
+		return b.id as number;
+	}
+	return db.insert(bpEvents).values({ date: b.date, label }).returning({ id: bpEvents.id }).get().id;
+}
+export function deleteEvent(db: Db, id: unknown) {
+	if (!Number.isInteger(id)) throw new InputError('Неверный идентификатор');
+	db.delete(bpEvents).where(eq(bpEvents.id, id as number)).run();
 }
 
 /** A value fits its factor: inside the range, on the step; a scale's level, yes/no as 1/0. */
@@ -89,13 +124,18 @@ export function setDay(db: Db, date: unknown, patch: { note?: unknown; values?: 
 		for (const [k, v] of entries) {
 			const f = factors.get(Number(k));
 			if (!f) throw new InputError('Фактор не найден');
-			if (v !== null) {
+			if (v !== null && f.source !== 'weight') {
 				const err = valueError(f, v);
 				if (err) throw new InputError(err);
 			}
 		}
 		db.transaction((tx) => {
 			for (const [k, v] of entries) {
+				// the weight goes where «Питание» keeps it: checked and rounded to tenths there
+				if (factors.get(Number(k))!.source === 'weight') {
+					setWeight(tx as unknown as Db, date, v);
+					continue;
+				}
 				const where = and(eq(bpFactorValues.date, date), eq(bpFactorValues.factorId, Number(k)));
 				if (v === null) tx.delete(bpFactorValues).where(where).run();
 				else
@@ -116,6 +156,9 @@ export function saveFactor(db: Db, b: Record<string, unknown>): number {
 	if (kind !== 'number' && kind !== 'scale' && kind !== 'yesno') throw new InputError('Вид замера: число, шкала или да/нет');
 	const lagDays = Number(b.lagDays ?? 0);
 	if (!Number.isInteger(lagDays) || lagDays < 0 || lagDays > 14) throw new InputError('Действует после — от 0 до 14 дней');
+	const weight = factorList(db).find((f) => f.source === 'weight');
+	const isWeight = weight !== undefined && b.id !== undefined && b.id !== null && Number(b.id) === weight.id;
+	if (!isWeight && weight && /^\s*вес(\s+тела)?\s*$/i.test(name)) throw new InputError(weight.archivedAt ? '«Вес» уже есть среди удалённых — верните его: он общий с «Питанием»' : '«Вес» уже есть — он общий с «Питанием»');
 	const row = {
 		name,
 		kind: kind as FactorKind,
@@ -129,7 +172,12 @@ export function saveFactor(db: Db, b: Record<string, unknown>): number {
 		lagDays,
 		onChart: b.onChart !== false
 	};
-	if (kind === 'number') {
+	if (isWeight) {
+		// the shared weight: its kind and range are those of the weighing; the name, the border, the lag and the chart are his
+		const threshold = Number(b.threshold);
+		if (!Number.isFinite(threshold) || threshold < WEIGHT.min || threshold > WEIGHT.max) throw new InputError(`Граница — от ${WEIGHT.min} до ${WEIGHT.max} кг`);
+		Object.assign(row, { kind: 'number', unit: WEIGHT.unit, min: WEIGHT.min, max: WEIGHT.max, step: WEIGHT.step, threshold, direction: b.direction === 'below' ? 'below' : 'above' });
+	} else if (kind === 'number') {
 		const [min, max, step, threshold] = [b.min, b.max, b.step, b.threshold].map(Number);
 		if (![min, max, step, threshold].every(Number.isFinite)) throw new InputError('Границы — числа');
 		if (min >= max) throw new InputError('«От» меньше, чем «до»');

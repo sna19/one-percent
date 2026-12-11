@@ -1,10 +1,13 @@
 <script lang="ts">
 	import { addDays, diffDays, type DateStr } from '../dates.js';
-	import { bp, factorDays, hits, SLOT_LABEL, TARGET, valueLabel, type Factor, type FactorValue, type Sitting } from '../pressure.js';
+	import { bp, factorDays, hits, NORM, rolling7, SLOT_LABEL, TARGET, valueLabel, type BpEvent, type Factor, type FactorValue, type Sitting } from '../pressure.js';
 
 	/**
-	 * The trend: the upper and the lower number as two lines on one scale (mmHg), the aim 120/80 as dashed lines,
-	 * a morning as a filled point and an evening as a ring. Under it, on the same days, a lane per factor shown:
+	 * The trend (owner 11.12.2026, six points from a review of the chart): the 7 days' mean of the upper and the lower
+	 * number is the main line — doctors judge home readings by it; the mornings and the evenings each a thin line of
+	 * their own (filled points and rings), not one saw; a sitting of several readings — its mean with whiskers to the
+	 * lowest and the highest; an invalid reading grey and out of the means; the aim of the treatment as a band below
+	 * 130/80, the norm's border 120 a thin line; the events as vertical lines. Under it, on the same days, a lane per factor shown:
 	 * darker is further past its border (more coffee, less sleep); a dashed cell is an after-day of a factor that hit
 	 * earlier. A factor in focus paints its days behind the lines — do the numbers rise on them? A finger on the chart
 	 * shows the nearest sitting with its day; a tap on a day's cell opens that day, on a lane's name — focuses it.
@@ -22,18 +25,21 @@
 		focus: Factor | null;
 		onfocus: (f: Factor) => void;
 		onday: (date: DateStr) => void;
+		events?: BpEvent[];
+		/** the plot's height: taller on the full screen */
+		ph?: number;
 	}
-	let { list, factors, allFactors, values, notes, from, to, focus, onfocus, onday }: Props = $props();
+	let { list, factors, allFactors, values, notes, from, to, focus, onfocus, onday, events = [], ph = 190 }: Props = $props();
 
 	let width = $state(0);
 	const L = 34;
 	const R = 10;
 	const T = 10;
-	const PH = 190;
 	const XL = 20;
 	const LANE = 30;
 	const CELL = 14;
-	const lanesTop = T + PH + XL;
+	const PH = $derived(ph);
+	const lanesTop = $derived(T + PH + XL);
 	const H = $derived(lanesTop + LANE * factors.length + (factors.length ? 2 : 0));
 	const pw = $derived(Math.max(width - L - R, 10));
 	const n = $derived(Math.max(diffDays(from, to) + 1, 1));
@@ -58,9 +64,21 @@
 		for (let i = 0; i < n; i += step) out.push(addDays(from, i));
 		return out;
 	});
-	const line = (key: 'sys' | 'dia') => list.map((s, i) => `${i ? 'L' : 'M'}${x(s.date, s.slot).toFixed(1)},${y(s[key]).toFixed(1)}`).join('');
+	/** a thin line of one time of day: the valid sittings only, the invalid ones are not joined */
+	const line = (key: 'sys' | 'dia', slot: Sitting['slot']) =>
+		list
+			.filter((s) => s.slot === slot && !s.invalid)
+			.map((s, i) => `${i ? 'L' : 'M'}${x(s.date, s.slot).toFixed(1)},${y(s[key]).toFixed(1)}`)
+			.join('');
 	const dense = $derived(list.length > 60 || dayW < 9);
 	const allDays = $derived(Array.from({ length: n }, (_, i) => addDays(from, i)));
+	/** the main line: the 7 days' mean at each day's middle */
+	const roll = $derived(rolling7(list, allDays));
+	const rollOf = (d: DateStr) => roll.find((r) => r.date === d);
+	const xDay = (d: DateStr) => L + (diffDays(from, d) + 0.5) * dayW;
+	const mean = (key: 'sys' | 'dia') => roll.map((r, i) => `${i ? 'L' : 'M'}${xDay(r.date).toFixed(1)},${y(r[key]).toFixed(1)}`).join('');
+	const shownEvents = $derived(events.filter((e) => e.date >= from && e.date <= to));
+	const evShort = (s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s);
 
 	/** how dark a day's cell is: past the border 0.5–0.8, short of it 0.1–0.35, the closer the darker */
 	function shade(f: Factor, v: number): number {
@@ -98,6 +116,9 @@
 		}
 		hover = bd < Math.max(dayW, 24) ? best : null;
 	}
+	const hoverEvents = $derived(hover ? events.filter((e) => e.date === hover!.date).map((e) => e.label) : []);
+	const hoverRoll = $derived(hover ? rollOf(hover.date) : undefined);
+	const spread = (s: Sitting) => `${s.min.sys === s.max.sys ? s.min.sys : `${s.min.sys}–${s.max.sys}`}/${s.min.dia === s.max.dia ? s.min.dia : `${s.min.dia}–${s.max.dia}`}`;
 	/** what the hovered day was like: every factor noted, and those still acting from an earlier day */
 	const hoverFactors = $derived.by(() => {
 		if (!hover) return [];
@@ -121,37 +142,57 @@
 
 <div class="chart" bind:clientWidth={width}>
 	<ul class="legend" aria-hidden="true">
-		<li><i class="ln sys"></i>Верхнее</li>
-		<li><i class="ln dia"></i>Нижнее</li>
+		<li><i class="ln main sys"></i><i class="ln main dia"></i>среднее за 7 дней</li>
 		<li><i class="pt"></i>утро</li>
 		<li><i class="pt ring"></i>вечер</li>
-		<li><i class="ln aim"></i>цель {TARGET.sys}/{TARGET.dia}</li>
+		<li><i class="zone"></i>цель ниже {TARGET.sys}/{TARGET.dia}</li>
+		<li><i class="ln norm"></i>норма {NORM.sys}</li>
+		{#if shownEvents.length}<li><i class="vl"></i>событие</li>{/if}
+		{#if list.some((s) => s.invalid)}<li><i class="pt grey"></i>не в покое</li>{/if}
 		{#if focus}<li><i class="band"></i>дни «{focus.name}»</li>{/if}
 	</ul>
 	{#if width}
-		<svg {width} height={H} role="img" aria-label="Давление по дням: {list.length} замеров, цель {TARGET.sys}/{TARGET.dia}. Таблица — «Для врача» в меню.">
+		<svg {width} height={H} role="img" aria-label="Давление по дням: {list.length} замеров, среднее за 7 дней, цель ниже {TARGET.sys}/{TARGET.dia}. Таблица — «Для врача» в меню.">
 			{#each bands as [d, i] (d)}
 				<rect class="band" x={L + i * dayW} y={T} width={dayW} height={PH} />
 			{/each}
+			<!-- the aim of the treatment: below 130 for the upper, below 80 for the lower -->
+			<rect class="zone" x={L} y={y(TARGET.sys)} width={pw} height={T + PH - y(TARGET.sys)} />
+			<rect class="zone" x={L} y={y(TARGET.dia)} width={pw} height={T + PH - y(TARGET.dia)} />
 			{#each ticks as t (t)}
 				<line class="grid" x1={L} x2={L + pw} y1={y(t)} y2={y(t)} />
 				<text class="ax" x={L - 6} y={y(t) + 4} text-anchor="end">{t}</text>
 			{/each}
-			<line class="aim" x1={L} x2={L + pw} y1={y(TARGET.sys)} y2={y(TARGET.sys)} />
-			<line class="aim" x1={L} x2={L + pw} y1={y(TARGET.dia)} y2={y(TARGET.dia)} />
+			<line class="norm" x1={L} x2={L + pw} y1={y(NORM.sys)} y2={y(NORM.sys)} />
+			<text class="zl" x={L + pw - 4} y={y(TARGET.sys) + 12} text-anchor="end">цель &lt; {TARGET.sys}</text>
+			<text class="zl" x={L + pw - 4} y={y(TARGET.dia) + 12} text-anchor="end">&lt; {TARGET.dia}</text>
+			{#each shownEvents as e (e.id)}
+				{@const ex = xDay(e.date)}
+				<line class="ev" x1={ex} x2={ex} y1={T} y2={T + PH} />
+				<text class="evt" x={ex + 3} y={T + 4} transform="rotate(90 {ex + 3} {T + 4})">{evShort(e.label)}</text>
+			{/each}
 			{#each xTicks as d (d)}
 				<text class="ax" x={L + (diffDays(from, d) + 0.5) * dayW} y={T + PH + 15} text-anchor="middle">{dayLabel(d)}</text>
 			{/each}
 			{#if hover}<line class="cross" x1={x(hover.date, hover.slot)} x2={x(hover.date, hover.slot)} y1={T} y2={T + PH} />{/if}
-			<path class="line sys" d={line('sys')} />
-			<path class="line dia" d={line('dia')} />
+			{#each ['sys', 'dia'] as const as k (k)}
+				<path class="line thin {k}" d={line(k, 'morning')} />
+				<path class="line thin eve {k}" d={line(k, 'evening')} />
+			{/each}
 			{#each list as s (s.date + s.slot)}
-				{#if !dense || hover === s}
+				{#if !s.invalid && s.n > 1}
 					{#each ['sys', 'dia'] as const as k (k)}
-						<circle class="pt {k}" class:ring={s.slot === 'evening'} class:on={hover === s} cx={x(s.date, s.slot)} cy={y(s[k])} r={hover === s ? 5.5 : 4} />
+						{#if s.max[k] > s.min[k]}<line class="wh {k}" x1={x(s.date, s.slot)} x2={x(s.date, s.slot)} y1={y(s.min[k])} y2={y(s.max[k])} />{/if}
+					{/each}
+				{/if}
+				{#if !dense || hover === s || s.invalid}
+					{#each ['sys', 'dia'] as const as k (k)}
+						<circle class="pt {k}" class:ring={s.slot === 'evening'} class:grey={s.invalid} class:on={hover === s} cx={x(s.date, s.slot)} cy={y(s[k])} r={hover === s ? 5.5 : 3.5} />
 					{/each}
 				{/if}
 			{/each}
+			<path class="line main sys" d={mean('sys')} />
+			<path class="line main dia" d={mean('dia')} />
 			<rect class="hit" x={L} y={T} width={pw} height={PH} role="presentation" onpointermove={pick} onpointerdown={pick} onpointerleave={() => (hover = null)} />
 			{#each lanes as ln, li (ln.f.id)}
 				{@const top = lanesTop + li * LANE}
@@ -188,7 +229,11 @@
 		{#if hover}
 			<div class="tip" style:left="{tipLeft}px" role="status">
 				<b>{fmtLong.format(new Date(`${hover.date}T00:00:00Z`))} · {SLOT_LABEL[hover.slot]} {hover.time}</b>
-				<span class="val">{bp(hover)}{#if hover.pulse}<small> · пульс {hover.pulse}</small>{/if}{#if hover.n > 1}<small> · ср. из {hover.n}</small>{/if}</span>
+				<span class="val" class:greyv={hover.invalid}>{bp(hover)}{#if hover.pulse}<small> · пульс {hover.pulse}</small>{/if}{#if hover.n > 1}<small> · ср. из {hover.n}</small>{/if}</span>
+				{#if hover.n > 1}<span class="f">разброс {spread(hover)}</span>{/if}
+				{#if hover.invalid}<span class="f">не в покое — не в средних</span>{:else if hover.readings.some((r) => r.invalid)}<span class="f">замер не в покое — не в среднем</span>{/if}
+				{#if hoverRoll}<span class="f">среднее за 7 дней: <b>{bp(hoverRoll)}</b></span>{/if}
+				{#if hoverEvents.length}<span class="f ev">{hoverEvents.join(' · ')}</span>{/if}
 				{#if hoverFactors.length}<span class="f">{hoverFactors.join(' · ')}</span>{/if}
 				{#if notes.get(hover.date)}<span class="f">{notes.get(hover.date)}</span>{/if}
 			</div>
@@ -203,6 +248,8 @@
 		--dia: #eb6834;
 		--f: #1d1d1f;
 		--band: #eda100;
+		--zone: #1baf7a;
+		--grey: #a1a1a6;
 	}
 	@media (prefers-color-scheme: dark) {
 		.chart {
@@ -210,6 +257,8 @@
 			--dia: #d95926;
 			--f: #f2f2f4;
 			--band: #f2b630;
+			--zone: #199e70;
+			--grey: #6e6e73;
 		}
 	}
 	svg {
@@ -245,9 +294,31 @@
 	.legend .ln.dia {
 		background: var(--dia);
 	}
-	.legend .ln.aim {
+	.legend .ln.main {
+		width: 12px;
+		height: 3px;
+		border-radius: 2px;
+	}
+	.legend .ln.main.sys {
+		margin-inline-end: -3px;
+	}
+	.legend .ln.norm {
 		height: 0;
-		border-top: 2px dashed var(--muted);
+		border-top: 1.5px dotted var(--muted);
+	}
+	.legend .zone {
+		width: 12px;
+		height: 12px;
+		border-radius: 3px;
+		background: color-mix(in srgb, var(--zone) 22%, transparent);
+	}
+	.legend .vl {
+		width: 0;
+		height: 12px;
+		border-inline-start: 1.5px dashed var(--muted);
+	}
+	.legend .pt.grey {
+		background: var(--grey);
 	}
 	.legend .pt {
 		width: 8px;
@@ -280,10 +351,36 @@
 		font-size: 11px;
 		font-variant-numeric: tabular-nums;
 	}
-	.aim {
+	rect.zone {
+		fill: var(--zone);
+		fill-opacity: 0.07;
+	}
+	.norm {
 		stroke: var(--muted);
-		stroke-width: 1.5;
-		stroke-dasharray: 5 4;
+		stroke-width: 1;
+		stroke-dasharray: 1.5 3;
+	}
+	/* the labels over the lines keep a ring of the card's colour, so they read on top of the data */
+	.zl,
+	.evt {
+		paint-order: stroke;
+		stroke: var(--surface);
+		stroke-width: 3px;
+		stroke-linejoin: round;
+	}
+	.zl {
+		fill: var(--zone);
+		font-size: 10.5px;
+		font-weight: 600;
+	}
+	.ev {
+		stroke: var(--muted);
+		stroke-width: 1.2;
+		stroke-dasharray: 4 3;
+	}
+	.evt {
+		fill: var(--muted);
+		font-size: 10px;
 	}
 	.cross {
 		stroke: var(--muted);
@@ -299,6 +396,27 @@
 		stroke: var(--sys);
 	}
 	.line.dia {
+		stroke: var(--dia);
+	}
+	.line.thin {
+		stroke-width: 1.25;
+		stroke-opacity: 0.45;
+	}
+	.line.thin.eve {
+		stroke-dasharray: 4 3;
+	}
+	.line.main {
+		stroke-width: 3;
+	}
+	.wh {
+		stroke-width: 1.5;
+		stroke-linecap: round;
+		stroke-opacity: 0.6;
+	}
+	.wh.sys {
+		stroke: var(--sys);
+	}
+	.wh.dia {
 		stroke: var(--dia);
 	}
 	.pt {
@@ -320,6 +438,17 @@
 	}
 	.pt.ring.dia {
 		stroke: var(--dia);
+	}
+	.pt {
+		fill-opacity: 0.85;
+	}
+	.pt.grey {
+		fill: var(--grey);
+		stroke: var(--surface);
+	}
+	.pt.ring.grey {
+		fill: var(--surface);
+		stroke: var(--grey);
 	}
 	.hit {
 		fill: transparent;
@@ -404,5 +533,11 @@
 	}
 	.tip .f {
 		color: var(--muted);
+	}
+	.tip .greyv {
+		color: var(--grey);
+	}
+	.tip .f.ev {
+		color: var(--text);
 	}
 </style>

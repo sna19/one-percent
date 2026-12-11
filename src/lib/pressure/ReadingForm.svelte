@@ -38,6 +38,9 @@
 	let time = $state(initial?.time ?? '');
 	// svelte-ignore state_referenced_locally
 	let note = $state(initial?.note ?? '');
+	/** not at rest (after effort, without five quiet minutes) — kept, shown grey, left out of the means */
+	// svelte-ignore state_referenced_locally
+	let invalid = $state(initial?.invalid ?? false);
 	// svelte-ignore state_referenced_locally
 	let more = $state(!!initial || !!date);
 	let error = $state<string | null>(null);
@@ -57,11 +60,12 @@
 		if (error) return;
 		const t = time || nowTime();
 		busy = true;
-		error = await onsave({ ...r, date: day || todayStr(), slot, time: t, note: note.trim() || null });
+		error = await onsave({ ...r, date: day || todayStr(), slot, time: t, note: note.trim() || null, invalid });
 		busy = false;
 		if (!error && !initial) {
 			sys = dia = pulse = note = '';
 			time = '';
+			invalid = false;
 		}
 	}
 </script>
@@ -83,12 +87,13 @@
 			<label><span>День</span><input type="date" bind:value={day} max={todayStr()} /></label>
 			<label><span>Время</span><input type="time" bind:value={time} placeholder="сейчас" onchange={() => time && (slot = slotOf(time))} /></label>
 			<label class="wide"><span>Заметка к замеру</span><input bind:value={note} maxlength="500" placeholder="например: после лестницы" /></label>
+			<label class="wide check"><input type="checkbox" bind:checked={invalid} /><span>Не в покое — после нагрузки или без 5 минут покоя. Точка серая, в средние не идёт.</span></label>
 		</div>
 	{/if}
 	{#if error}<p class="err" role="alert">{error}</p>{/if}
 	<div class="actions">
 		<button class="primary" bind:this={saveEl} disabled={busy}><Check size={18} />{initial ? 'Сохранить' : 'Записать'}</button>
-		{#if !more}<button type="button" class="plain" onclick={() => (more = true)}>Другой день, время, заметка</button>{/if}
+		{#if !more}<button type="button" class="plain" onclick={() => (more = true)}>Другой день, время, заметка, не в покое</button>{/if}
 		{#if ondelete}<button type="button" class="icon danger" aria-label="Удалить замер" title="Удалить" onclick={ondelete}><Trash2 size={18} /></button>{/if}
 	</div>
 </form>
@@ -179,6 +184,23 @@
 		color: var(--text);
 		font: inherit;
 		font-size: 16px;
+	}
+	.more .check {
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+	}
+	.more .check input {
+		width: 22px;
+		min-height: 22px;
+		flex: none;
+		margin: 0;
+		padding: 0;
+		accent-color: var(--text);
+	}
+	.more .check span {
+		font-size: 13px;
+		line-height: 1.35;
 	}
 	.actions {
 		display: flex;

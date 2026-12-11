@@ -332,6 +332,16 @@ export const bpReadings = sqliteTable('bp_readings', {
 	dia: integer('dia').notNull(),
 	pulse: integer('pulse'),
 	note: text('note'),
+	/** after exertion or without five minutes' rest: shown, not averaged (owner 11.12.2026) */
+	invalid: integer('invalid', { mode: 'boolean' }).notNull().default(false),
+	createdAt: createdAt()
+});
+
+/** What happened on a day, as a vertical line on the chart: a medicine begun, a dose changed, a night shift (owner 11.12.2026) */
+export const bpEvents = sqliteTable('bp_events', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	date: text('date').notNull(),
+	label: text('label').notNull(),
 	createdAt: createdAt()
 });
 
@@ -366,6 +376,11 @@ export const bpFactors = sqliteTable('bp_factors', {
 	onChart: integer('on_chart', { mode: 'boolean' }).notNull().default(true),
 	sortOrder: integer('sort_order').notNull().default(0),
 	archivedAt: text('archived_at'),
+	/**
+	 * weight — not its own values: the day's weighing from `body_weights`, the same one «Питание» writes and draws
+	 * (owner 11.12.2026: «источник один и на графиках во всех аппликациях — одинаковый»)
+	 */
+	source: text('source', { enum: ['weight'] }),
 	createdAt: createdAt()
 });
 

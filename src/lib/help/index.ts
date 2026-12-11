@@ -47,5 +47,7 @@ export const ICON_NAMES = [
 	'sparkles',
 	'candy',
 	'trophy',
-	'x'
+	'x',
+	'maximize',
+	'trash'
 ] as const;

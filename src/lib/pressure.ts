@@ -4,8 +4,9 @@ import { addDays, diffDays, type DateStr } from './dates.js';
  * Blood pressure (owner 7.12.2026): «врач сказал замерять давление два раза в день, утром и вечером, а через две
  * недели показать… посмотреть графически тенденцию, указать что было в этот день (сколько кофе выпил,
  * переволновался, сколько спал)… период: сначала, за неделю/месяц/квартал. Моё стремление — к 120/80. Это и есть
- * принцип моего 1% — стремление к нормализации давления через запись и события». Pure logic, shared by the server
- * and the screen.
+ * принцип моего 1% — стремление к нормализации давления через запись и события». Since 11.12.2026 the aim on the
+ * screen is the treatment's one, below 130/80, and 120/80 the norm's border (see TARGET). Pure logic, shared by the
+ * server and the screen.
  */
 export type Slot = 'morning' | 'evening';
 export const SLOT_LABEL: Record<Slot, string> = { morning: 'утро', evening: 'вечер' };
@@ -20,6 +21,8 @@ export interface Reading {
 	dia: number;
 	pulse: number | null;
 	note: string | null;
+	/** taken after exertion or without five minutes' rest: shown grey, left out of every average (owner 11.12.2026) */
+	invalid: boolean;
 }
 /** a reading as the form sends it */
 export type ReadingInput = Omit<Reading, 'id'>;
@@ -28,6 +31,17 @@ export interface BpDay {
 	date: DateStr;
 	note: string | null;
 }
+/**
+ * Something that happened on a day, drawn as a vertical line across the chart (owner 11.12.2026: «отметки событий
+ * вертикальными линиями: «начал лекарство», будущие смены дозы, ночная смена, пиво, баня, болезнь»). A day may be
+ * ahead: a dose change planned.
+ */
+export interface BpEvent {
+	id: number;
+	date: DateStr;
+	label: string;
+}
+export const EVENT_PRESETS = ['Начал лекарство', 'Смена дозы', 'Ночная смена', 'Пиво', 'Баня', 'Болезнь'] as const;
 
 /** What may go with the pressure: defined in the settings (coffee, stress, sleep, a night shift…). */
 export type FactorKind = 'number' | 'scale' | 'yesno';
@@ -48,7 +62,11 @@ export interface Factor {
 	onChart: boolean;
 	sortOrder: number;
 	archivedAt: string | null;
+	/** weight: the body weighings shared with «Питание»; its kind and range are fixed */
+	source: 'weight' | null;
 }
+/** the shared weight: kilograms in tenths, the same range as the food diary's weighing */
+export const WEIGHT = { unit: 'кг', min: 30, max: 350, step: 0.1 } as const;
 export interface FactorValue {
 	date: DateStr;
 	factorId: number;
@@ -85,8 +103,12 @@ export function factorDays(f: Factor, values: FactorValue[], dates: DateStr[]): 
 	return out;
 }
 
-/** the owner's aim */
-export const TARGET = { sys: 120, dia: 80 } as const;
+/**
+ * The aim of the treatment: below 130/80 (owner 11.12.2026: «целевую зону сделай полосой ниже 130/80. Это цель лечения,
+ * а 120/80 — граница нормы. Сейчас всё выглядит хуже, чем есть»). The norm's border is drawn as a thin line.
+ */
+export const TARGET = { sys: 130, dia: 80 } as const;
+export const NORM = { sys: 120, dia: 80 } as const;
 /** what a home monitor can show; anything outside is a typo */
 export const LIMITS = { sys: [60, 260], dia: [30, 160], pulse: [30, 220] } as const;
 /** very high: measure again in a few minutes, and if it holds — a doctor */
@@ -118,16 +140,23 @@ export function avg(list: { sys: number; dia: number; pulse: number | null }[]):
 	return { sys: mean(list.map((x) => x.sys)), dia: mean(list.map((x) => x.dia)), pulse: pulses.length ? mean(pulses) : null, n: list.length };
 }
 
-/** at or under the aim on both numbers */
-export const inTarget = (p: { sys: number; dia: number }) => p.sys <= TARGET.sys && p.dia <= TARGET.dia;
+/** below the aim on both numbers */
+export const inTarget = (p: { sys: number; dia: number }) => p.sys < TARGET.sys && p.dia < TARGET.dia;
 
-/** One sitting: the readings of a day's morning or evening, averaged (a doctor asks for two or three in a row). */
+/**
+ * One sitting: the readings of a day's morning or evening, averaged (a doctor asks for two or three in a row). The
+ * readings marked invalid are left out; a sitting of invalid ones only is itself invalid — shown, never averaged.
+ */
 export interface Sitting extends Avg {
 	date: DateStr;
 	slot: Slot;
 	/** the first reading's time */
 	time: string;
 	readings: Reading[];
+	invalid: boolean;
+	/** the spread of the readings averaged: the lowest and the highest of each number */
+	min: { sys: number; dia: number };
+	max: { sys: number; dia: number };
 }
 export function sittings(readings: Reading[]): Sitting[] {
 	const m = new Map<string, Reading[]>();
@@ -138,7 +167,18 @@ export function sittings(readings: Reading[]): Sitting[] {
 	return [...m.values()]
 		.map((rs) => {
 			rs.sort((a, b) => a.time.localeCompare(b.time) || a.id - b.id);
-			return { ...avg(rs)!, date: rs[0].date, slot: rs[0].slot, time: rs[0].time, readings: rs };
+			const valid = rs.filter((r) => !r.invalid);
+			const use = valid.length ? valid : rs;
+			return {
+				...avg(use)!,
+				date: rs[0].date,
+				slot: rs[0].slot,
+				time: rs[0].time,
+				readings: rs,
+				invalid: !valid.length,
+				min: { sys: Math.min(...use.map((r) => r.sys)), dia: Math.min(...use.map((r) => r.dia)) },
+				max: { sys: Math.max(...use.map((r) => r.sys)), dia: Math.max(...use.map((r) => r.dia)) }
+			};
 		})
 		.sort((a, b) => a.date.localeCompare(b.date) || (a.slot === b.slot ? 0 : a.slot === 'morning' ? -1 : 1));
 }
@@ -161,7 +201,7 @@ export interface Summary {
 	all: Avg | null;
 	morning: Avg | null;
 	evening: Avg | null;
-	/** sittings at or under the aim */
+	/** valid sittings under the aim */
 	inTarget: number;
 	sittings: number;
 	/** days with both a morning and an evening, of the days since the first record in the period (today only if done) */
@@ -169,7 +209,7 @@ export interface Summary {
 	days: number;
 }
 export function summary(list: Sitting[], from: DateStr, today: DateStr): Summary {
-	const inside = list.filter((s) => s.date >= from && s.date <= today);
+	const inside = list.filter((s) => s.date >= from && s.date <= today && !s.invalid);
 	const slots = new Map<DateStr, Set<Slot>>();
 	for (const s of inside) slots.set(s.date, (slots.get(s.date) ?? new Set()).add(s.slot));
 	const full = [...slots.values()].filter((x) => x.size === 2).length;
@@ -202,7 +242,7 @@ export interface Effect {
 }
 export function effects(list: Sitting[], factors: Factor[], values: FactorValue[], from: DateStr, to: DateStr, min = 2): Effect[] {
 	const byDay = new Map<DateStr, Sitting[]>();
-	for (const s of list) if (s.date >= from && s.date <= to) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);
+	for (const s of list) if (s.date >= from && s.date <= to && !s.invalid) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);
 	const dates = [...byDay.keys()];
 	return factors.map((f) => {
 		const state = factorDays(f, values, dates);
@@ -215,9 +255,29 @@ export function effects(list: Sitting[], factors: Factor[], values: FactorValue[
 	});
 }
 
+/**
+ * The 7 days' mean (owner 11.12.2026: «добавь среднее за 7 дней — именно по нему врачи оценивают домашние замеры, и это
+ * главная линия»): for each day, the valid sittings of it and the six before; a day needs at least `min` of them.
+ */
+export interface Rolling {
+	date: DateStr;
+	sys: number;
+	dia: number;
+	n: number;
+}
+export function rolling7(list: Sitting[], dates: DateStr[], min = 3): Rolling[] {
+	const valid = list.filter((s) => !s.invalid);
+	return dates.flatMap((d) => {
+		const win = valid.filter((s) => s.date <= d && diffDays(s.date, d) <= 6);
+		if (win.length < min) return [];
+		const a = avg(win)!;
+		return [{ date: d, sys: a.sys, dia: a.dia, n: a.n }];
+	});
+}
+
 /** «128/84» */
 export const bp = (p: { sys: number; dia: number }) => `${p.sys}/${p.dia}`;
-/** how far over the aim, «+8/+4»; null when at or under it */
+/** how far from the aim, «+8/+4»; null when under it */
 export function over(p: { sys: number; dia: number }): string | null {
 	if (inTarget(p)) return null;
 	const f = (x: number) => (x > 0 ? `+${x}` : x === 0 ? '0' : `−${-x}`);

@@ -7,22 +7,29 @@
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Timer from '@lucide/svelte/icons/timer';
+	import Maximize2 from '@lucide/svelte/icons/maximize-2';
+	import Minimize2 from '@lucide/svelte/icons/minimize-2';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import TopBar from '#lib/TopBar.svelte';
 	import Chart from '#lib/pressure/Chart.svelte';
 	import ReadingForm from '#lib/pressure/ReadingForm.svelte';
 	import DayFactors from '#lib/pressure/DayFactors.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
-	import { todayStr } from '#lib/dates.js';
-	import { bp, effects, inTarget, isVeryHigh, over, periodFrom, PERIODS, sittings, SLOT_LABEL, summary, TARGET, thresholdLabel, valueLabel, type Avg, type BpDay, type Factor, type FactorValue, type Period, type Reading, type ReadingInput, type Sitting, type Slot } from '#lib/pressure.js';
+	import { addDays, todayStr } from '#lib/dates.js';
+	import { bp, EVENT_PRESETS, effects, inTarget, isVeryHigh, over, periodFrom, PERIODS, sittings, SLOT_LABEL, summary, TARGET, thresholdLabel, valueLabel, type Avg, type BpDay, type BpEvent, type Factor, type FactorValue, type Period, type Reading, type ReadingInput, type Sitting, type Slot } from '#lib/pressure.js';
 
 	/**
 	 * «Давление» (owner 7.12.2026): a reading in one go — two numbers and «Записать»; what the day was like in taps;
-	 * the trend against the aim 120/80 over a period (from the start, a week, a month, a quarter); what goes with
+	 * the trend against the aim (below 130/80 since 11.12.2026) over a period (from the start, a week, a month, a quarter); what goes with
 	 * higher numbers; and «Для врача» — the period as a table with the averages, to show or print.
 	 * The factors (owner 7.12.2026): «все эти категории можно определять в Настройках… эти корреляции можно было
 	 * отследить на графике. Добавлять убирать категории… По-умолчанию будут только те показаны на графике, которые помечу».
+	 * The chart (owner 11.12.2026): «возможность открыть на весь экран или свернуть»; the events («начал лекарство»,
+	 * a dose, a night shift, a sauna, an illness) as vertical lines on it, future ones waiting for their day.
 	 */
-	let data = $state<{ readings: Reading[]; days: BpDay[]; factors: Factor[]; values: FactorValue[] } | null>(null);
+	let data = $state<{ readings: Reading[]; days: BpDay[]; factors: Factor[]; values: FactorValue[]; events: BpEvent[] } | null>(null);
 	let error = $state<string | null>(null);
 	let today = $state(todayStr());
 	let saved = $state<{ sys: number; dia: number; slot: Slot; date: string; at: number } | null>(null);
@@ -32,6 +39,11 @@
 
 	const P_KEY = 'pressure-period';
 	const S_KEY = 'pressure-slot';
+	const C_KEY = 'pressure-chart-open';
+	/** the chart folded away, or over the whole screen */
+	let chartOpen = $state(true);
+	let full = $state(false);
+	let screenH = $state(700);
 	let period = $state<Period>('all');
 	let only = $state<Slot | 'both'>('both');
 	const keep = (k: string, v: string) => {
@@ -46,13 +58,23 @@
 		try {
 			period = (localStorage.getItem(P_KEY) as Period) || 'all';
 			only = (localStorage.getItem(S_KEY) as Slot) || 'both';
+			chartOpen = localStorage.getItem(C_KEY) !== '0';
 		} catch {
 			/* private mode */
 		}
 		load().then(() => nav.restore(keyOf(page.url)));
 		const wake = () => document.visibilityState === 'visible' && (today = todayStr());
 		document.addEventListener('visibilitychange', wake);
-		return () => document.removeEventListener('visibilitychange', wake);
+		const esc = (e: KeyboardEvent) => e.key === 'Escape' && full && (full = false);
+		const resize = () => (screenH = window.innerHeight);
+		document.addEventListener('keydown', esc);
+		window.addEventListener('resize', resize);
+		resize();
+		return () => {
+			document.removeEventListener('visibilitychange', wake);
+			document.removeEventListener('keydown', esc);
+			window.removeEventListener('resize', resize);
+		};
 	});
 
 	async function load() {
@@ -74,6 +96,44 @@
 		if (!e) saved = { sys: x.sys, dia: x.dia, slot: x.slot, date: x.date, at: Date.now() };
 		return e;
 	}
+	function toggleChartOpen() {
+		chartOpen = !chartOpen;
+		keep(C_KEY, chartOpen ? '1' : '0');
+	}
+	function toggleFull() {
+		full = !full;
+		if (full) chartOpen = true;
+	}
+	/** the page under the full-screen chart does not scroll */
+	$effect(() => {
+		if (!full) return;
+		const o = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		return () => {
+			document.body.style.overflow = o;
+		};
+	});
+
+	/** an event: a day (a future one too) and a few words, a preset by one tap */
+	let evForm = $state(false);
+	let evDate = $state(todayStr());
+	let evLabel = $state('');
+	let evAll = $state(false);
+	const events = $derived(data?.events ?? []);
+	/** the period's events and the coming ones, the latest first */
+	const listedEvents = $derived(events.filter((e) => e.date >= from).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id));
+	const periodEvents = $derived(events.filter((e) => e.date >= from && e.date <= today));
+	async function addEvent(e: Event) {
+		e.preventDefault();
+		const err = await post({ action: 'event', date: evDate, label: evLabel });
+		error = err;
+		if (!err) {
+			evLabel = '';
+			evForm = false;
+		}
+	}
+	const delEvent = (id: number) => post({ action: 'eventDelete', id }).then((e) => (error = e));
+
 	const setDay = (date: string, patch: Record<string, unknown>) => post({ action: 'day', date, ...patch }).then((e) => (error = e));
 
 	const all = $derived(data ? sittings(data.readings) : []);
@@ -81,6 +141,8 @@
 	const from = $derived(periodFrom(period, today, first));
 	const shown = $derived(all.filter((s) => s.date >= from && s.date <= today && (only === 'both' || s.slot === only)));
 	const sum = $derived(summary(all.filter((s) => only === 'both' || s.slot === only), from, today));
+	/** the doctors judge home readings by the last week's mean */
+	const week = $derived(summary(all.filter((s) => only === 'both' || s.slot === only), addDays(today, -6), today));
 	/** the factors in use, in the settings' order; the deleted ones keep only their history */
 	const active = $derived((data?.factors ?? []).filter((f) => !f.archivedAt));
 	const byId = $derived(new Map((data?.factors ?? []).map((f) => [f.id, f])));
@@ -90,11 +152,19 @@
 		for (const v of values) m.set(v.date, (m.get(v.date) ?? new Map()).set(v.factorId, v.value));
 		return m;
 	});
+	/** the shared weight starts from the last weighing before the day (a stepper from 30 kg would be useless) */
+	const weightId = $derived((data?.factors ?? []).find((f) => f.source === 'weight')?.id);
+	const startOf = (date: string) => {
+		const last = weightId === undefined ? undefined : values.findLast((v) => v.factorId === weightId && v.date <= date);
+		return last ? new Map([[weightId!, last.value]]) : undefined;
+	};
 	const notes = $derived(new Map((data?.days ?? []).filter((d) => d.note).map((d) => [d.date, d.note!])));
 	/** on the chart: what the settings mark, changed here for the visit */
 	let picked = $state<Record<number, boolean>>({});
 	const onChart = (f: Factor) => picked[f.id] ?? f.onChart;
 	const lanes = $derived(active.filter(onChart));
+	/** over the whole screen the plot takes what the header, the chips, the lanes and the legend leave */
+	const tallPh = $derived(Math.max(220, screenH - 250 - lanes.length * 22));
 	let focusId = $state<number | null>(null);
 	const focus = $derived(active.find((f) => f.id === focusId) ?? null);
 	function toggleFocus(f: Factor) {
@@ -174,19 +244,19 @@
 
 {#snippet sitting(s: Sitting | undefined)}
 	{#if s}
-		<span class="sv num" class:aim={inTarget(s)}>{bp(s)}{#if inTarget(s)}<Check size={13} aria-label="в цели" />{/if}{#if s.n > 1}<small class="nn" title="среднее из {s.n} замеров">×{s.n}</small>{/if}</span>
+		<span class="sv num" class:aim={inTarget(s) && !s.invalid} class:grey={s.invalid} title={s.invalid ? 'не в покое — не в средних' : undefined}>{bp(s)}{#if s.invalid}<span class="sr">не в покое</span>{:else if inTarget(s)}<Check size={13} aria-label="в цели" />{/if}{#if s.n > 1}<small class="nn" title="среднее из {s.n} замеров">×{s.n}</small>{/if}</span>
 	{:else}
 		<span class="sv none">—</span>
 	{/if}
 {/snippet}
 
 {#snippet cell(s: Sitting | undefined)}
-	{#if s}<b>{bp(s)}</b><small>{[s.pulse ? `пульс ${s.pulse}` : '', s.time, s.n > 1 ? `ср. из ${s.n}` : ''].filter(Boolean).join(' · ')}</small>{:else}—{/if}
+	{#if s}<b class:grey={s.invalid}>{bp(s)}</b><small>{[s.pulse ? `пульс ${s.pulse}` : '', s.time, s.n > 1 ? `ср. из ${s.n}` : '', s.invalid ? 'не в покое, не в средних' : ''].filter(Boolean).join(' · ')}</small>{:else}—{/if}
 {/snippet}
 
 {#snippet dayFactors(date: string)}
 	{#if active.length}
-		<DayFactors factors={active} values={valuesByDay.get(date) ?? new Map()} note={notes.get(date) ?? null} onchange={(p) => setDay(date, p)} />
+		<DayFactors factors={active} values={valuesByDay.get(date) ?? new Map()} note={notes.get(date) ?? null} onchange={(p) => setDay(date, p)} start={startOf(date)} />
 	{:else}
 		<p class="muted">Нечего отмечать: <a href={FACTORS_HREF}>добавьте факторы</a>.</p>
 	{/if}
@@ -217,16 +287,19 @@
 		<div class="noprint">{@render periodBar()}</div>
 		<section class="card report">
 			<h2 class="ptitle">Давление: домашние замеры, {longDate(from)} — {longDate(today)}</h2>
-			<p class="muted">Утром и вечером, цель {TARGET.sys}/{TARGET.dia}. Если замеров подряд несколько — среднее.</p>
+			<p class="muted">Утром и вечером, цель ниже {TARGET.sys}/{TARGET.dia}. Если замеров подряд несколько — среднее. Замеры не в покое (после нагрузки, без 5 минут покоя) показаны, но в средние не входят.</p>
 			<table class="avgs">
 				<thead><tr><th></th><th>Среднее</th><th>Пульс</th><th>Замеров</th></tr></thead>
 				<tbody>
-					{#each [['Утро', sum.morning], ['Вечер', sum.evening], ['Всего', sum.all]] as const as [l, a] (l)}
+					{#each [['Утро', sum.morning], ['Вечер', sum.evening], ['Всего', sum.all], ['Последние 7 дней', week.all]] as const as [l, a] (l)}
 						<tr><th>{l}</th><td class="num">{a ? bp(a) : '—'}</td><td class="num">{a?.pulse ?? '—'}</td><td class="num">{a?.n ?? 0}</td></tr>
 					{/each}
 				</tbody>
 			</table>
 			<p class="muted">Дней с двумя замерами: {sum.fullDays} из {sum.days}. В цели: {sum.inTarget} из {sum.sittings} ({pct(sum.inTarget, sum.sittings)}%).</p>
+			{#if periodEvents.length}
+				<p class="muted">События: {periodEvents.map((e) => `${shortDate(e.date)} — ${e.label}`).join('; ')}.</p>
+			{/if}
 			<table class="days">
 				<thead><tr><th>Дата</th><th>Утро</th><th>Вечер</th><th>День</th></tr></thead>
 				<tbody>
@@ -242,7 +315,7 @@
 			</table>
 		</section>
 	{:else}
-		<TopBar help="pressure" title="Давление" subtitle="Цель {TARGET.sys}/{TARGET.dia}" menu={[
+		<TopBar help="pressure" title="Давление" subtitle="Цель ниже {TARGET.sys}/{TARGET.dia}" menu={[
 				{ label: 'Для врача', icon: Stethoscope, href: '/pressure?view=doctor' },
 				{ label: 'Факторы', icon: SlidersHorizontal, href: FACTORS_HREF }
 			]}>
@@ -304,7 +377,14 @@
 				</div>
 			</div>
 
-			<section class="card">
+			<section class="card chart" class:full role={full ? 'dialog' : undefined} aria-label={full ? 'График давления' : undefined}>
+				<div class="chead">
+					<h2>График</h2>
+					{#if full}<span class="muted fsum">за 7 дней <b class="num">{week.all ? bp(week.all) : '—'}</b></span>{/if}
+					<button class="icon sm" aria-label={full ? 'Обычный размер' : 'На весь экран'} title={full ? 'Обычный размер' : 'На весь экран'} onclick={toggleFull}>{#if full}<Minimize2 size={19} />{:else}<Maximize2 size={19} />{/if}</button>
+					{#if !full}<button class="icon sm" aria-label={chartOpen ? 'Свернуть график' : 'Развернуть график'} title={chartOpen ? 'Свернуть' : 'Развернуть'} aria-expanded={chartOpen} onclick={toggleChartOpen}><ChevronDown size={20} class={chartOpen ? 'up' : ''} /></button>{/if}
+				</div>
+				{#if chartOpen || full}
 				{#if active.length}
 					<div class="chips" role="group" aria-label="Факторы на графике">
 						<span class="muted">На графике:</span>
@@ -314,7 +394,44 @@
 						<a class="cfg" href={FACTORS_HREF} aria-label="Факторы: настроить" title="Настроить факторы"><SlidersHorizontal size={18} /></a>
 					</div>
 				{/if}
-				<Chart list={shown} factors={lanes} allFactors={active} {values} {notes} {from} to={today} {focus} onfocus={toggleFocus} onday={(d) => (openDay = d)} />
+				<Chart list={shown} factors={lanes} allFactors={active} {values} {notes} {from} to={today} {focus} onfocus={toggleFocus} onday={(d) => ((full = false), (openDay = d))} {events} ph={full ? tallPh : 190} />
+				{#if !full}
+					<div class="evs">
+						<div class="evh">
+							<h3>События</h3>
+							<button class="icon sm" aria-label="Добавить событие" title="Добавить событие" aria-expanded={evForm} onclick={() => ((evForm = !evForm), (evDate = today))}><Plus size={20} /></button>
+						</div>
+						{#if evForm}
+							<form class="evform" onsubmit={addEvent}>
+								<div class="presets" role="group" aria-label="Частые события">
+									{#each EVENT_PRESETS as p (p)}
+										<button type="button" class="chip" class:on={evLabel === p} aria-pressed={evLabel === p} onclick={() => (evLabel = p)}>{p}</button>
+									{/each}
+								</div>
+								<div class="evrow">
+									<input class="evl" bind:value={evLabel} maxlength="60" placeholder="Что: например, «Начал лекарство»" aria-label="Что за событие" required />
+									<input class="evd" type="date" bind:value={evDate} aria-label="День события" required />
+								</div>
+								<button class="add" disabled={!evLabel.trim()}><Check size={16} />Добавить</button>
+							</form>
+						{/if}
+						{#if listedEvents.length}
+							<ul class="evlist">
+								{#each evAll ? listedEvents : listedEvents.slice(0, 5) as e (e.id)}
+									<li>
+										<span class="evdate num">{shortDate(e.date)}</span>
+										<span class="evlabel">{e.label}{#if e.date > today}<small class="muted">&nbsp;· впереди</small>{/if}</span>
+										<button class="icon sm" aria-label="Удалить событие «{e.label}»" title="Удалить" onclick={() => delEvent(e.id)}><Trash2 size={17} /></button>
+									</li>
+								{/each}
+							</ul>
+							{#if listedEvents.length > 5}<button class="plain" onclick={() => (evAll = !evAll)}>{evAll ? 'Меньше' : `Все · ${listedEvents.length}`}</button>{/if}
+						{:else if !evForm}
+							<p class="muted small">Лекарство, смена дозы, ночная смена, баня, болезнь — вертикальной линией на графике. Можно заранее.</p>
+						{/if}
+					</div>
+				{/if}
+				{/if}
 			</section>
 
 			<section class="card">
@@ -395,7 +512,7 @@
 							<button class="rrow" onclick={() => (editing = r.id)}>
 								<span class="muted">{SLOT_LABEL[r.slot]} {r.time}</span>
 								<b class="num">{bp(r)}</b>
-								<span class="muted">{r.pulse ? `пульс ${r.pulse}` : ''}</span>
+								<span class="muted">{[r.pulse ? `пульс ${r.pulse}` : '', r.invalid ? 'не в покое' : ''].filter(Boolean).join(' · ')}</span>
 								{#if r.note}<span class="rn">{r.note}</span>{/if}
 							</button>
 						{/if}
@@ -656,6 +773,137 @@
 		height: 32px;
 		margin-left: auto;
 		color: var(--muted);
+	}
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	.grey {
+		color: var(--muted);
+		font-weight: 400;
+	}
+	.chead {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		margin: -6px -8px 4px 0;
+	}
+	.chead h2 {
+		margin: 0;
+		flex: 1;
+	}
+	.fsum {
+		font-size: 13px;
+		margin-right: 6px;
+	}
+	.icon.sm {
+		width: 40px;
+		height: 40px;
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		padding: 0;
+		border: none;
+		border-radius: 10px;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.icon.sm :global(.up) {
+		transform: rotate(180deg);
+	}
+	.chart.full {
+		position: fixed;
+		inset: 0;
+		z-index: 40;
+		margin: 0;
+		border-radius: 0;
+		overflow-y: auto;
+		padding: calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 12px) calc(env(safe-area-inset-left) + 14px);
+	}
+	.evs {
+		margin-top: 10px;
+		border-top: 1px solid var(--line);
+	}
+	.evh {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-right: -8px;
+	}
+	.evh h3 {
+		margin: 8px 0 4px;
+	}
+	.evform {
+		display: grid;
+		gap: 8px;
+		margin: 0 0 8px;
+	}
+	.presets {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.evrow {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+	}
+	.evrow input {
+		box-sizing: border-box;
+		min-width: 0;
+		min-height: 40px;
+		padding: 0 10px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+		font-size: 16px;
+	}
+	.add {
+		justify-self: start;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 40px;
+		padding: 0 16px;
+		border: none;
+		border-radius: 10px;
+		background: var(--text);
+		color: var(--bg);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.add:disabled {
+		opacity: 0.4;
+	}
+	.evlist {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.evlist li {
+		display: grid;
+		grid-template-columns: 5.4em minmax(0, 1fr) auto;
+		align-items: center;
+		gap: 8px;
+		margin-right: -8px;
+		font-size: 14px;
+	}
+	.evlist li + li {
+		border-top: 1px solid var(--line);
+	}
+	.evdate {
+		color: var(--muted);
+		font-size: 13px;
+	}
+	.evlabel {
+		overflow-wrap: anywhere;
 	}
 	.rows,
 	.rlist {
