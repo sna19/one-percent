@@ -1,6 +1,8 @@
 <script lang="ts">
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import { onMount } from 'svelte';
 	import AdviceList from './AdviceList.svelte';
 	import MentorTiles from './MentorTiles.svelte';
 	import { mealOf, type Advice, type AdviceView } from '#lib/food.js';
@@ -19,14 +21,38 @@
 	let { advice, post, onopen }: Props = $props();
 	const hour = new Date().getHours();
 	const meal = mealOf(hour);
+
+	/** folded by default (owner 11.12.2026: «Что съесть торчит, и я им не пользуюсь. Давай его свернём. Если захочу — открою») */
+	const OPEN = 'food-advice-open';
+	let open = $state(false);
+	onMount(() => {
+		try {
+			open = localStorage.getItem(OPEN) === '1';
+		} catch {
+			/* nothing kept */
+		}
+	});
+	function toggle() {
+		open = !open;
+		try {
+			if (open) localStorage.setItem(OPEN, '1');
+			else localStorage.removeItem(OPEN);
+		} catch {
+			/* a private window */
+		}
+	}
 </script>
 
 <div class="advice">
 	<div class="ah">
-		<span class="spark" aria-hidden="true"><Sparkles size={18} /></span>
-		<h2>Что съесть</h2>
-		<button class="more" onclick={() => onopen('now')}>Ещё идеи <ChevronRight size={16} /></button>
+		<button class="fold" aria-expanded={open} onclick={toggle}>
+			<span class="spark" aria-hidden="true"><Sparkles size={18} /></span>
+			<h2>Что съесть</h2>
+			<span class="chev" class:open aria-hidden="true"><ChevronDown size={18} /></span>
+		</button>
+		{#if open}<button class="more" onclick={() => onopen('now')}>Ещё идеи <ChevronRight size={16} /></button>{/if}
 	</div>
+	{#if open}
 	<p class="title">{advice.title}</p>
 	{#if advice.note}<p class="note">{advice.note}</p>{/if}
 	{#if advice.lacks.length}
@@ -38,6 +64,7 @@
 	{/if}
 	<AdviceList items={advice.items} {meal} {post} />
 	<MentorTiles {onopen} />
+	{/if}
 </div>
 
 <style>
@@ -55,10 +82,32 @@
 		background: color-mix(in srgb, var(--ink-amber) 20%, transparent);
 		color: var(--ink-amber);
 	}
-	h2 {
+	.fold {
 		flex: 1;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 44px;
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
+		cursor: pointer;
+	}
+	h2 {
 		margin: 0;
 		font-size: 17px;
+	}
+	.chev {
+		display: grid;
+		color: var(--muted);
+		transform: rotate(-90deg);
+		transition: transform 0.15s;
+	}
+	.chev.open {
+		transform: none;
 	}
 	.more {
 		display: inline-flex;
