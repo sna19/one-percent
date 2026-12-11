@@ -174,7 +174,7 @@ type Candidate = AdviceItem & { per100: Nutrients; produce: boolean; meals?: Mea
 /** the everyday foods that are vegetables or fruit count towards «овощи и фрукты» */
 const isProduce = (group: string | null) => group === 'Овощи' || group === 'Фрукты и ягоды';
 
-function candidates(x: AdviceInput): Candidate[] {
+function candidates(x: Pick<AdviceInput, 'foodOf' | 'recent'>): Candidate[] {
 	const byName = new Map(everyday().map((f) => [f.name, f]));
 	const out = new Map<string, Candidate>();
 	const make = (f: FoodView, amount: number, portion: string, tip: string, icon: AdviceIcon, extra: Partial<Candidate> = {}): Candidate | null => {
@@ -223,6 +223,10 @@ function candidates(x: AdviceInput): Candidate[] {
 	}
 	return [...out.values()];
 }
+
+/** the mentor's ideas as foods (for the shopping list): what each gives per portion, and what it does beyond the numbers */
+export const ideaFoods = (foodOf: AdviceInput['foodOf']) => candidates({ foodOf, recent: [] });
+export { FISH, NITRATE };
 
 const targetOf = (k: Lack, t: Targets) => (k === 'fib' ? t.fib : k === 'p' ? (t.p ?? 60) : k === 'k' ? t.k : PRODUCE_G);
 const haveOf = (k: Lack, x: AdviceInput) => (k === 'produce' ? x.produceG : (x.totals[k] ?? 0));

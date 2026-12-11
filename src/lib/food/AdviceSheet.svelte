@@ -56,7 +56,7 @@
 	</div>
 
 	{#if mode === 'shop'}
-		<ShopList />
+		<ShopList {today} />
 	{:else if mode === 'out'}
 		<PlaceGuide />
 	{:else}

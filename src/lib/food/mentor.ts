@@ -83,48 +83,71 @@ export interface ShopItem {
 	/** for the shelf */
 	he: string;
 	why?: string;
+	/** the supermarket's section it is found in (`SHELVES`) */
+	shelf?: Shelf;
 }
+
+/**
+ * The supermarket's sections, in the order of a walk through it, with the Hebrew of the signs (owner 11.12.2026:
+ * «раздели на разделы — овощи, молочные и т. д.»).
+ */
+export const SHELVES = [
+	{ key: 'veg', title: 'Овощи и зелень', he: 'ירקות' },
+	{ key: 'fruit', title: 'Фрукты и ягоды', he: 'פירות' },
+	{ key: 'dairy', title: 'Яйца и молочное', he: 'מוצרי חלב וביצים' },
+	{ key: 'meat', title: 'Мясо и птица', he: 'בשר ועוף' },
+	{ key: 'fish', title: 'Рыба', he: 'דגים' },
+	{ key: 'legume', title: 'Бобовые', he: 'קטניות' },
+	{ key: 'grain', title: 'Крупы и хлеб', he: 'דגנים ולחם' },
+	{ key: 'nut', title: 'Орехи и семена', he: 'אגוזים וזרעים' },
+	{ key: 'taste', title: 'Масло, специи, соусы', he: 'שמנים ותבלינים' },
+	{ key: 'drink', title: 'Напитки', he: 'משקאות' },
+	{ key: 'sweet', title: 'Сладкое и снеки', he: 'מתוקים וחטיפים' },
+	{ key: 'ready', title: 'Готовое', he: 'מוכן' },
+	{ key: 'other', title: 'Другое', he: 'שונות' }
+] as const;
+export type Shelf = (typeof SHELVES)[number]['key'];
 /** the doctor's list (10 minutes at most, much potassium and fibre, little salt), with a few for the vessels and sugar */
 export const SHOP: { title: string; avoid?: true; items: ShopItem[] }[] = [
 	{
 		title: 'Овощи',
 		items: [
-			{ name: 'Огурцы, помидоры черри, перец', he: 'מלפפונים, עגבניות שרי, פלפל', why: 'основа салата' },
-			{ name: 'Рукола или бейби-шпинат в пакете', he: 'רוקט / תרד בייבי', why: 'уже помыты; нитраты для сосудов' },
-			{ name: 'Варёная свёкла в вакууме', he: 'סלק מבושל בוואקום', why: 'готова к еде; нитраты и калий' },
-			{ name: 'Кольраби или морковь', he: 'קולרבי / גזר', why: 'хрустящий перекус вместо сладкого' },
-			{ name: 'Замороженная брокколи', he: 'ברוקולי קפוא', why: '5 минут в микроволновке' }
+			{ name: 'Огурцы, помидоры черри, перец', he: 'מלפפונים, עגבניות שרי, פלפל', why: 'основа салата', shelf: 'veg' },
+			{ name: 'Рукола или бейби-шпинат в пакете', he: 'רוקט / תרד בייבי', why: 'уже помыты; нитраты для сосудов', shelf: 'veg' },
+			{ name: 'Варёная свёкла в вакууме', he: 'סלק מבושל בוואקום', why: 'готова к еде; нитраты и калий', shelf: 'veg' },
+			{ name: 'Кольраби или морковь', he: 'קולרבי / גזר', why: 'хрустящий перекус вместо сладкого', shelf: 'veg' },
+			{ name: 'Замороженная брокколи', he: 'ברוקולי קפוא', why: '5 минут в микроволновке', shelf: 'veg' }
 		]
 	},
 	{
 		title: 'Фрукты',
-		items: [{ name: 'Клементины, киви, бананы', he: 'קלמנטינות, קיווי, בננות', why: 'десерт вместо суфганийот' }]
+		items: [{ name: 'Клементины, киви, бананы', he: 'קלמנטינות, קיווי, בננות', why: 'десерт вместо суфганийот', shelf: 'fruit' }]
 	},
 	{
 		title: 'Белок',
 		items: [
-			{ name: 'Яйца', he: 'ביצים' },
-			{ name: 'Белый сыр 5% или творог', he: 'גבינה לבנה 5% / טבורוג', why: 'вместо коттеджа: соли меньше' },
-			{ name: 'Сардины или скумбрия в банке', he: 'סרדינים / מקרל', why: 'омега-3 для сосудов' },
-			{ name: 'Нут, чечевица в банке', he: 'חומוס / עדשים בקופסה', why: 'промыть — уйдёт соль; для сахара' }
+			{ name: 'Яйца', he: 'ביצים', shelf: 'dairy' },
+			{ name: 'Белый сыр 5% или творог', he: 'גבינה לבנה 5% / טבורוג', why: 'вместо коттеджа: соли меньше', shelf: 'dairy' },
+			{ name: 'Сардины или скумбрия в банке', he: 'סרדינים / מקרל', why: 'омега-3 для сосудов', shelf: 'fish' },
+			{ name: 'Нут, чечевица в банке', he: 'חומוס / עדשים בקופסה', why: 'промыть — уйдёт соль; для сахара', shelf: 'legume' }
 		]
 	},
 	{
 		title: 'Крупы',
 		items: [
-			{ name: 'Овсяные хлопья', he: 'שיבולת שועל', why: 'холестерин и сахар' },
-			{ name: 'Булгур, гречка', he: 'בורגול / כוסמת', why: 'вместо белого риса' }
+			{ name: 'Овсяные хлопья', he: 'שיבולת שועל', why: 'холестерин и сахар', shelf: 'grain' },
+			{ name: 'Булгур, гречка', he: 'בורגול / כוסמת', why: 'вместо белого риса', shelf: 'grain' }
 		]
 	},
 	{
 		title: 'Вкус без соли',
 		items: [
-			{ name: 'Лимоны', he: 'לימון' },
-			{ name: 'Сумах', he: 'סומק' },
-			{ name: 'Чёрный перец', he: 'פלפל שחור' },
-			{ name: 'Оливковое масло', he: 'שמן זית' },
-			{ name: 'Заатар без соли', he: 'זעתר', why: 'проверь, нет ли «מלח» в составе' },
-			{ name: 'Натуральные орехи', he: 'אגוזים טבעיים', why: 'не жареные и не солёные' }
+			{ name: 'Лимоны', he: 'לימון', shelf: 'taste' },
+			{ name: 'Сумах', he: 'סומק', shelf: 'taste' },
+			{ name: 'Чёрный перец', he: 'פלפל שחור', shelf: 'taste' },
+			{ name: 'Оливковое масло', he: 'שמן זית', shelf: 'taste' },
+			{ name: 'Заатар без соли', he: 'זעתר', why: 'проверь, нет ли «מלח» в составе', shelf: 'taste' },
+			{ name: 'Натуральные орехи', he: 'אגוזים טבעיים', why: 'не жареные и не солёные', shelf: 'nut' }
 		]
 	},
 	{
@@ -192,3 +215,42 @@ export const PLACES: Place[] = [
 		tip: 'Сладкое — сидя и после еды, а не на ходу.'
 	}
 ];
+
+// ── the shopping list made of his own food (owner 11.12.2026) ───────────────────────────────────────────────────────
+/*
+ * «Из того, что я кушаю, собери мне более полезный и полный список продуктов, раздели на разделы… в соответствии с
+ * картиной мира, историей и необходимостью». History — what he ate in 4 weeks and his favourites; need — what the last
+ * two weeks lacked on average; the picture — the doctor's list, the swaps «вместо → лучше» and what not to take.
+ */
+export interface ShopRow {
+	key: string;
+	name: string;
+	he: string | null;
+	shelf: Shelf;
+	/** mine — he eats it; need — closes what the weeks lacked; base — the doctor's list */
+	kind: 'mine' | 'need' | 'base';
+	why: string;
+	star?: boolean;
+	/** mine: the days it was eaten */
+	days?: number;
+}
+export interface ShopSwap {
+	name: string;
+	to: string;
+	why: string;
+	/** days it was eaten in the window */
+	days: number;
+}
+export interface ShopGap {
+	text: string;
+	/** % of the norm or of the aim */
+	pct: number;
+}
+export interface ShopPlan {
+	/** the days of the history read, and how many of them had records */
+	window: number;
+	logged: number;
+	shelves: { key: Shelf; title: string; he: string; rows: ShopRow[] }[];
+	swaps: ShopSwap[];
+	gaps: ShopGap[];
+}

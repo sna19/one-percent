@@ -18,6 +18,7 @@
 	import AdviceSheet from '#lib/food/AdviceSheet.svelte';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Trophy from '@lucide/svelte/icons/trophy';
+	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
 	import DaySummary from '#lib/food/DaySummary.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
@@ -166,7 +167,8 @@
 <main>
 	<TopBar help="food" title="Питание" subtitle={dayName(day)} below={dayNav} menu={[
 			{ label: 'Вес и цели', icon: Scale, href: '/food/body?from=food' },
-			{ label: 'Весь день как вчера', icon: Copy, onclick: () => copyYesterday() }
+			{ label: 'Весь день как вчера', icon: Copy, onclick: () => copyYesterday() },
+			{ label: 'Список покупок', icon: ShoppingCart, onclick: () => (adviceGoal = 'shop') }
 		]}>
 		{#snippet actions()}
 			<a class="icon" href="/food/body?from=food" aria-label="Вес и цели" title="Вес и цели"><Scale size={22} /></a>

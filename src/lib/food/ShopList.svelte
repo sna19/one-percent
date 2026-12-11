@@ -2,54 +2,149 @@
 	import { onMount } from 'svelte';
 	import Square from '@lucide/svelte/icons/square';
 	import SquareCheck from '@lucide/svelte/icons/square-check';
+	import Star from '@lucide/svelte/icons/star';
 	import X from '@lucide/svelte/icons/x';
+	import Share from '@lucide/svelte/icons/share';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import { isoRuns } from '#lib/food.js';
-	import { SHOP } from './mentor.js';
+	import { SHOP, type ShopPlan } from './mentor.js';
+	import type { DateStr } from '#lib/dates.js';
 
 	/**
-	 * «Купить»: the doctor's list by shelf, with the Hebrew to find it, and what not to take. A tap ticks a thing off
-	 * (kept on the phone until «Снять отметки») — the list works in the shop, offline.
+	 * «Купить» (owner 11.12.2026: «из того, что я кушаю, собери мне более полезный и полный список продуктов, раздели на
+	 * разделы… в соответствии с картиной мира, историей и необходимостью»): his own foods, what the last two weeks lacked
+	 * and the doctor's list, by the supermarket's sections with the Hebrew of the signs; what he eats that the doctor
+	 * would swap — «Заменить»; what not to take. A tap ticks a thing off (kept on the phone until «Снять отметки»);
+	 * «Отправить» gives the list as text — to a note, a message, the other one going to the shop.
 	 */
+	interface Props {
+		today: DateStr;
+	}
+	let { today }: Props = $props();
+
+	let plan = $state<ShopPlan | null>(null);
+	let failed = $state(false);
 	const KEY = 'food.shop';
 	let got = $state<string[]>([]);
-	onMount(() => {
+	onMount(async () => {
 		try {
 			got = JSON.parse(localStorage.getItem(KEY) ?? '[]');
 		} catch {
 			got = [];
 		}
+		const r = await fetch(`/api/food/shop?today=${today}`).catch(() => undefined);
+		failed = !r?.ok;
+		plan = r?.ok ? await r.json() : null;
 	});
-	function tick(name: string) {
-		got = got.includes(name) ? got.filter((x) => x !== name) : [...got, name];
+	function tick(key: string) {
+		got = got.includes(key) ? got.filter((x) => x !== key) : [...got, key];
 		localStorage.setItem(KEY, JSON.stringify(got));
 	}
 	function clear() {
 		got = [];
 		localStorage.removeItem(KEY);
 	}
+	const avoid = SHOP.find((s) => s.avoid)?.items ?? [];
+	const KIND = { mine: 'ваше', need: 'добавить', base: 'врач' } as const;
+
+	/** the list as text: what is not yet ticked, by section, with the Hebrew for the shelf */
+	function asText(p: ShopPlan): string {
+		const lines: string[] = [`Покупки · ${today.slice(8)}.${today.slice(5, 7)}`];
+		for (const s of p.shelves) {
+			const rows = s.rows.filter((r) => !got.includes(r.key));
+			if (!rows.length) continue;
+			lines.push('', `${s.title} · ${s.he}`, ...rows.map((r) => `— ${r.name}${r.he ? ` (${r.he})` : ''}`));
+		}
+		const sw = p.swaps.filter((w) => !got.includes(`s:${w.name}`));
+		if (sw.length) lines.push('', 'Вместо', ...sw.map((w) => `— ${w.to} (вместо: ${w.name})`));
+		return lines.join('\n');
+	}
+	let sent = $state<string | null>(null);
+	async function send() {
+		if (!plan) return;
+		const text = asText(plan);
+		try {
+			if (navigator.share) await navigator.share({ text });
+			else {
+				await navigator.clipboard.writeText(text);
+				sent = 'Список скопирован';
+			}
+		} catch {
+			/* the share sheet was closed */
+		}
+	}
 </script>
 
-<p class="lead">Всё готовится за 10 минут: много калия и клетчатки, мало соли.</p>
-{#each SHOP as sec (sec.title)}
-	<h4 class:avoid={sec.avoid}>{sec.title}</h4>
-	<ul>
-		{#each sec.items as i (i.name)}
-			{@const on = got.includes(i.name)}
-			<li>
-				{#if sec.avoid}
-					<span class="no" aria-hidden="true"><X size={18} /></span>
-					<span class="txt"><b>{i.name}</b> <bdi class="he">{i.he}</bdi>{#if i.why}<small>{isoRuns(i.why)}</small>{/if}</span>
-				{:else}
-					<button class="row" class:on onclick={() => tick(i.name)} aria-pressed={on}>
+{#snippet item(key: string, name: string, he: string | null, why: string, star?: boolean)}
+	{@const on = got.includes(key)}
+	<li>
+		<button class="row" class:on onclick={() => tick(key)} aria-pressed={on}>
+			<span class="box" aria-hidden="true">{#if on}<SquareCheck size={20} />{:else}<Square size={20} />{/if}</span>
+			<span class="txt">
+				<b>{#if star}<Star size={13} class="star" aria-label="избранное" />{' '}{/if}{name}</b>
+				{#if he}<bdi class="he">{he}</bdi>{/if}
+				<small>{isoRuns(why)}</small>
+			</span>
+		</button>
+	</li>
+{/snippet}
+
+{#if failed}
+	<p class="lead">Список не загрузился: нет связи с сервером.</p>
+{:else if !plan}
+	<p class="lead">Собираю список…</p>
+{:else}
+	<p class="lead">
+		{#if plan.logged}Из ваших записей за {plan.window} дней ({plan.logged} дн. записано), того, чего не хватало за 2 недели, и списка врача.{:else}Записей за {plan.window} дней нет — пока это список врача. Записывайте еду: список станет вашим.{/if}
+	</p>
+	{#if plan.gaps.length}
+		<p class="gaps"><b>Не хватало:</b> {plan.gaps.map((g) => g.text).join(' · ')}</p>
+	{/if}
+	<div class="acts">
+		<button class="send" onclick={send}><Share size={16} /> Отправить список</button>
+		{#if got.length}<button class="clear" onclick={clear}>Снять отметки</button>{/if}
+	</div>
+	{#if sent}<p class="lead" role="status">{sent}</p>{/if}
+
+	{#each plan.shelves as s (s.key)}
+		<h4>{s.title} <bdi class="he">{s.he}</bdi></h4>
+		<ul>
+			{#each s.rows as r (r.key)}
+				{@render item(r.key, r.name, r.he, r.why ? `${KIND[r.kind]} · ${r.why}` : KIND[r.kind], r.star)}
+			{/each}
+		</ul>
+	{/each}
+
+	{#if plan.swaps.length}
+		<h4>Заменить</h4>
+		<p class="lead">Вы это едите, а врач советует другое. Отметьте, если купили замену.</p>
+		<ul>
+			{#each plan.swaps as w (w.name)}
+				{@const key = `s:${w.name}`}
+				{@const on = got.includes(key)}
+				<li>
+					<button class="row" class:on onclick={() => tick(key)} aria-pressed={on}>
 						<span class="box" aria-hidden="true">{#if on}<SquareCheck size={20} />{:else}<Square size={20} />{/if}</span>
-						<span class="txt"><b>{i.name}</b> <bdi class="he">{i.he}</bdi>{#if i.why}<small>{isoRuns(i.why)}</small>{/if}</span>
+						<span class="txt">
+							<span class="sw"><s>{w.name}</s> <ArrowRight size={13} /> <b>{w.to}</b></span>
+							<small>{isoRuns(w.why)} · ели {w.days} дн.</small>
+						</span>
 					</button>
-				{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
+	<h4 class="avoid">Не брать</h4>
+	<ul>
+		{#each avoid as i (i.name)}
+			<li>
+				<span class="no" aria-hidden="true"><X size={18} /></span>
+				<span class="txt"><b>{i.name}</b> <bdi class="he">{i.he}</bdi>{#if i.why}<small>{isoRuns(i.why)}</small>{/if}</span>
 			</li>
 		{/each}
 	</ul>
-{/each}
-{#if got.length}<button class="clear" onclick={clear}>Снять отметки</button>{/if}
+{/if}
 
 <style>
 	.lead {
@@ -114,6 +209,9 @@
 		color: var(--muted);
 		text-decoration: line-through;
 	}
+	.on .sw s {
+		text-decoration: none;
+	}
 	.he {
 		justify-self: start;
 		font-size: 13px;
@@ -123,9 +221,50 @@
 		font-size: 12px;
 		color: var(--muted);
 	}
+	.gaps {
+		margin: 6px 0 0;
+		font-size: 13px;
+	}
+	.acts {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin-top: 8px;
+	}
+	.send {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 40px;
+		padding: 0 14px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--surface, none);
+		color: var(--text);
+		font: inherit;
+		font-size: 14px;
+		cursor: pointer;
+	}
+	h4 .he {
+		font-weight: normal;
+	}
+	.sw {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+	}
+	.sw s {
+		color: var(--muted);
+	}
+	.txt :global(.star) {
+		color: #e0a100;
+		fill: currentColor;
+		vertical-align: -1px;
+	}
 	.clear {
 		min-height: 40px;
-		margin-top: 8px;
 		border: none;
 		background: none;
 		color: var(--link);

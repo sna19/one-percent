@@ -3,6 +3,8 @@ import { openDb } from '../db.js';
 import { addEntry, adviceFor, copyMeal, dayData, deleteEntry, quickAdd, recentFoods, saveCustom, saveProfile, searchFoods, setFavorite, setWeight, updateEntry } from './diary.js';
 import { searchCatalog } from './catalog.js';
 import { adviceSkipped, adviceTaken } from './advice.js';
+import { shopPlan } from './shop.js';
+import { addDays } from '../../dates.js';
 
 describe('food diary', () => {
 	it('finds everyday foods in Russian first, and USDA by English words', () => {
@@ -212,3 +214,42 @@ describe('food diary', () => {
 	});
 });
 
+
+describe('the shopping list of his own food', () => {
+	it('history by sections, the swaps out of the basket, what the weeks lacked, the doctor fills the rest', () => {
+		const { db } = openDb(':memory:');
+		const ref = (q: string) => searchCatalog(q)[0].ref;
+		const today = '2026-12-11';
+		const day = (n: number) => addDays(today, -n);
+		// salmon twice, kefir three days, white bread four, cucumber once (not enough), a favourite never eaten
+		for (const n of [1, 5]) addEntry(db, { date: day(n), meal: 'lunch', ref: ref('лосось'), amount: 1, portion: '' });
+		for (const n of [1, 2, 3]) addEntry(db, { date: day(n), meal: 'breakfast', ref: ref('кефир'), amount: 1, portion: '' });
+		for (const n of [1, 2, 3, 4]) addEntry(db, { date: day(n), meal: 'breakfast', ref: ref('пита'), amount: 1, portion: '' });
+		addEntry(db, { date: day(2), meal: 'lunch', ref: ref('огурец'), amount: 1, portion: '' });
+		setFavorite(db, ref('гречка'), true);
+		const s = shopPlan(db, today);
+		const rows = s.shelves.flatMap((x) => x.rows.map((r) => ({ ...r, section: x.key })));
+		const mine = rows.filter((r) => r.kind === 'mine');
+		expect(mine.find((r) => /Лосось/.test(r.name))).toMatchObject({ section: 'fish', why: 'ели 2 дн. из 28' });
+		expect(mine.find((r) => /Кефир/.test(r.name))).toMatchObject({ section: 'dairy', days: 3 });
+		expect(mine.find((r) => /Гречка/.test(r.name))).toMatchObject({ section: 'grain', star: true, why: 'избранное' });
+		expect(mine.some((r) => /Огурец/.test(r.name))).toBe(false);
+		// the pita is the doctor's swap, not the basket's
+		expect(mine.some((r) => /Пита/.test(r.name))).toBe(false);
+		expect(s.swaps[0]).toMatchObject({ name: 'Пита', days: 4 });
+		expect(s.swaps[0].to).toMatch(/цельнозерновой/);
+		// five days written: what was lacking, and foods to close it
+		expect(s.logged).toBe(5);
+		expect(s.gaps.map((g) => g.text).join(' · ')).toMatch(/калий/);
+		expect(rows.some((r) => r.kind === 'need' && /калий/.test(r.why))).toBe(true);
+		expect(rows.some((r) => r.kind === 'need' && /зелень/.test(r.why))).toBe(true);
+		// the doctor's list fills the rest: the lemons are there; the sections keep the supermarket's order
+		expect(rows.some((r) => r.kind === 'base' && r.name === 'Лимоны')).toBe(true);
+		const order = s.shelves.map((x) => x.key);
+		expect(order.indexOf('veg')).toBeLessThan(order.indexOf('dairy'));
+		// nothing written: the doctor's list alone, no gaps
+		const empty = shopPlan(openDb(':memory:').db, today);
+		expect(empty.gaps).toEqual([]);
+		expect(empty.shelves.flatMap((x) => x.rows).every((r) => r.kind === 'base')).toBe(true);
+	});
+});
