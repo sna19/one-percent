@@ -102,3 +102,23 @@ export function planWeekSummary(practices: PracticeView[], days: DateStr[], isPl
 		}
 	return { planned, done, bonus };
 }
+
+/**
+ * 11.12.2026 «Как прошла неделя или её часть»: the days up to today — today's plan counts only once it is done
+ * (the day is not over); bonus — done without a plan. `days` — how many of the week's days have come.
+ */
+export function weekSoFar(practices: PracticeView[], days: DateStr[], today: DateStr, isPlanned: IsPlanned, amountOf: AmountOf) {
+	let planned = 0;
+	let done = 0;
+	let bonus = 0;
+	const past = days.filter((d) => d <= today);
+	for (const p of practices)
+		for (const d of past) {
+			const did = counts(amountOf(p.id, d), p);
+			if (isPlanned(p.id, d)) {
+				if (did) done++;
+				if (did || d < today) planned++;
+			} else if (did) bonus++;
+		}
+	return { planned, done, bonus, days: past.length };
+}

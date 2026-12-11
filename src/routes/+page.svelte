@@ -11,6 +11,7 @@
 		planDayScore,
 		planPractices,
 		planWeekSummary,
+		weekSoFar,
 		type Lens
 	} from '#lib/groups.js';
 	import { cacheWeek, cachedWeek, enqueue, enqueueDayNote, enqueueNote, flush, pending, pendingDayNotes, pendingNotes } from '#lib/store.js';
@@ -49,12 +50,21 @@
 	import WhenSheet from '#lib/WhenSheet.svelte';
 	import { deedToday, type StepView } from '#lib/steps.js';
 	import Palette from '@lucide/svelte/icons/palette';
+	import CalendarRange from '@lucide/svelte/icons/calendar-range';
+	import ChartLine from '@lucide/svelte/icons/chart-line';
+	import Sprout from '@lucide/svelte/icons/sprout';
+	import CircleDashed from '@lucide/svelte/icons/circle-dashed';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import AudioLines from '@lucide/svelte/icons/audio-lines';
+	import LayoutList from '@lucide/svelte/icons/layout-list';
+	import SquareIcon from '@lucide/svelte/icons/square';
+	import type { Component } from 'svelte';
 	import Garden from '#lib/skins/Garden.svelte';
 	import Rings from '#lib/skins/Rings.svelte';
 	import Sky from '#lib/skins/Sky.svelte';
 	import Strip from '#lib/skins/Strip.svelte';
 	import SkinPicker from '#lib/skins/SkinPicker.svelte';
-	import { levelOf, skinOf, type SkillItem, type SkinSetting } from '#lib/skins/skins.js';
+	import { levelOf, nextSkin, skinLabel, skinOf, type Skin, type SkillItem, type SkinSetting } from '#lib/skins/skins.js';
 	import { appNum, appSettings, setAppSettings } from '#lib/appSettings.svelte.js';
 	import { buildTree } from '#lib/tree.js';
 	import GoalImage from '#lib/GoalImage.svelte';
@@ -174,14 +184,26 @@
 		write('all-sections-folded', foldedSections);
 	}
 	const sectionShown = (g: { practices: PracticeView[] }) => isPlan || lens !== 'goal' || !!allQuery.trim() || !foldedSections.includes(sectionOf(g));
+	/**
+	 * 11.12.2026: «Неделя» of one tab of «Навыки» (?skills=<tab id> | all): only its skills — how the week went or
+	 * the part of it that has come
+	 */
+	const skillsParam = $derived(tab === 'week' ? page.url.searchParams.get('skills') : null);
+	const weekScope = $derived(
+		skillsParam === null
+			? practices
+			: practices.filter((p) => p.goalKind !== 'area' && (skillsParam === 'all' || tabOf(p, new Set((week?.tabs ?? []).map((t) => t.id))) === Number(skillsParam)))
+	);
+	const scopeName = $derived(skillsParam === null ? '' : skillsParam === 'all' ? 'Навыки' : Number(skillsParam) === REST_TAB ? 'Остальное' : ((week?.tabs ?? []).find((t) => t.id === Number(skillsParam))?.name ?? 'Навыки'));
+	const soFar = $derived(weekSoFar(weekScope, days, today, isPlanned, amountOf));
 	const groups = $derived(
 		isPlan
-			? groupPractices(planPractices(practices, days, isPlanned, amountOf), 'goal')
+			? groupPractices(planPractices(weekScope, days, isPlanned, amountOf), 'goal')
 			: groupPractices(allPractices, lens as Lens)
 	);
 	/** the category heading goes before the first goal of each category (goal lens on «Всё») */
 	const catStart = (i: number) => !isPlan && lens === 'goal' && (i === 0 || sectionOf(groups[i - 1]) !== sectionOf(groups[i]));
-	const summary = $derived(planWeekSummary(practices, days, isPlanned, amountOf));
+	const summary = $derived(planWeekSummary(weekScope, days, isPlanned, amountOf));
 	/** Spec 007 E: Today pages by day — this week and next. */
 	let viewDay = $state(todayStr());
 	const isFutureDay = $derived(viewDay > today);
@@ -287,16 +309,6 @@
 		flashTimer = setTimeout(() => (flash = null), 5000);
 	}
 	// ── #30 «Дела и навыки»; 8.12.2026: two sections — «Навыки» (this screen's today) and «Дела» (?tab=deeds) ──
-	/** how the skills are drawn today: the chosen view or the day's turn (lib/skins) */
-	const skinSetting = $derived((appSettings.v['today.layout'] as SkinSetting) ?? 'rotate');
-	const skin = $derived(skinOf(skinSetting, viewDay));
-	const classic = $derived(skin === 'classic');
-	let skinPicking = $state(false);
-	async function setLayout(v: SkinSetting) {
-		const r = await fetch('/api/app-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'today.layout', value: v }) }).catch(() => undefined);
-		if (r?.ok) setAppSettings((await r.json()).values);
-		else problem = 'Не сохранилось: нет связи с сервером';
-	}
 	const isArea = (p: PracticeView) => p.goalKind === 'area';
 	type DeedRow = { kind: 'deed'; st: StepView } | { kind: 'first'; st: StepView; p: PracticeView } | { kind: 'area'; p: PracticeView };
 	// what goes to the deeds zone — the owner marks nothing: deeds whose day or deadline has come, the «сначала» step
@@ -331,6 +343,34 @@
 			/* private mode */
 		}
 	}
+	/**
+	 * how the skills are drawn today: the open tab's own view (11.12.2026: «для этой вкладки он запомнит вид
+	 * навыка»), else the common «Вид навыков» — a view or the day's turn (lib/skins)
+	 */
+	const curTab = $derived(tabList.find((t) => t.id === activeTab));
+	const skinSetting = $derived(((curTab?.skin ?? appSettings.v['today.layout']) as SkinSetting | undefined) ?? 'rotate');
+	const skin = $derived(skinOf(skinSetting, viewDay));
+	const classic = $derived(skin === 'classic');
+	let skinPicking = $state(false);
+	async function setLayout(v: SkinSetting) {
+		const t = curTab;
+		if (t && week?.tabs) {
+			// the tab remembers it; shown at once, so taps in a row go through the views without waiting
+			week.tabs = week.tabs.map((x) => (x.id === t.id ? { ...x, skin: v } : x));
+			const r = await fetch('/api/skill-tabs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'skin', id: t.id, skin: v }) }).catch(() => undefined);
+			if (!r?.ok) problem = 'Вид не сохранился: нет связи с сервером';
+			else if (week) await cacheWeek($state.snapshot(week));
+			return;
+		}
+		const r = await fetch('/api/app-settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'today.layout', value: v }) }).catch(() => undefined);
+		if (r?.ok) setAppSettings((await r.json()).values);
+		else problem = 'Не сохранилось: нет связи с сервером';
+	}
+	const SKIN_ICON: Record<Skin, Component<{ size?: number }>> = { garden: Sprout, rings: CircleDashed, sky: Sparkles, strip: AudioLines, zones: LayoutList, classic: SquareIcon };
+	/** what the tools under the tabs act on: the open tab, or every skill when there are no tabs */
+	const scopeKey = $derived(activeTab === null ? 'all' : String(activeTab));
+	/** the open tab's week so far — the line next to its tools */
+	const tabWeek = $derived(weekSoFar(practices.filter((p) => !isArea(p) && inTab(p)), days, today, isPlanned, amountOf));
 	/** a practice is on the screen when there are no tabs or it is in the open one */
 	const inTab = (p: PracticeView) => activeTab === null || tabOf(p, tabIds) === activeTab;
 	/** what is left to do today in a tab — the number on it, so the other tabs are not forgotten */
@@ -951,7 +991,8 @@
 	{:else if tab === 'week'}
 		<TopBar help="week" onAdd={() => capture.show()}
 			title="Неделя"
-			subtitle="{label(days[0])} – {label(days[6])}"
+			subtitle={skillsParam === null ? `${label(days[0])} – ${label(days[6])}` : `${scopeName} · ${label(days[0])} – ${label(days[6])}`}
+			back={skillsParam === null ? undefined : { label: 'Навыки', href: '/' }}
 			menu={[
 				{ label: 'Итоги недели', icon: ChartNoAxesColumn, href: `/review?from=week` },
 				{ label: 'Шаблоны недели', icon: Layers, href: `/plan?start=${start}&from=week&templates=1` },
@@ -965,6 +1006,25 @@
 				<a class="icon" href="/settings?from=week" aria-label="Настройки" title="Настройки"><SettingsIcon size={22} /></a>
 			{/snippet}
 		</TopBar>
+		{#if skillsParam !== null && week}
+			<!-- 11.12.2026: the week of one tab of «Навыки» — how it went so far -->
+			<div class="scope-week">
+				<p class="sw-line">
+					{#if start > today}
+						{scopeName}: в плане {summary.planned} {summary.planned === 1 ? 'занятие' : 'занятий'}
+					{:else if soFar.planned || soFar.bonus}
+						{scopeName}{soFar.days < 7 ? ` · ${soFar.days} ${soFar.days === 1 ? 'день' : soFar.days < 5 ? 'дня' : 'дней'} из 7` : ' · неделя'}:
+						по плану <b>{soFar.done} из {soFar.planned}</b>{soFar.planned ? ` (${Math.round((soFar.done / soFar.planned) * 100)}%)` : ''}{soFar.bonus ? ` · сверх плана ${soFar.bonus}` : ''}{summary.planned > soFar.planned ? ` · на всю неделю в плане ${summary.planned}` : ''}
+					{:else}
+						{scopeName}: на эти дни ничего не было в плане
+					{/if}
+				</p>
+				<span class="sw-tools">
+					<a class="icon" href="/skills/stats?tab={skillsParam}&from=week" aria-label="Статистика: {scopeName}" title="Статистика"><ChartLine size={20} /></a>
+					<a class="link" href="/?tab=week">Все</a>
+				</span>
+			</div>
+		{/if}
 		{#if week?.reviewPending && isCurrentWeek}
 			<!-- Spec 010: until last week's review is opened -->
 			<a class="review-banner" href="/review?from=week">Итоги прошлой недели готовы</a>
@@ -1097,14 +1157,14 @@
 
 			<div class="name total">День</div>
 			{#each days as d (d)}
-				{@const sc = isPlan ? planDayScore(practices, d, isPlanned, amountOf) : dayScore(practices, d, amountOf)}
+				{@const sc = isPlan ? planDayScore(weekScope, d, isPlanned, amountOf) : dayScore(practices, d, amountOf)}
 				<div class="total" class:future={d > today} aria-label="целей: {sc.done} из {sc.total}">
 					{#if d <= today && sc.total}{sc.done}/{sc.total}{:else if d <= today}–{/if}
 				</div>
 			{/each}
 		</div>
 
-		{#if isPlan}
+		{#if isPlan && skillsParam === null}
 			<p class="week-sum">
 				По плану {summary.done} из {summary.planned}{summary.bonus ? `, бонусов ${summary.bonus}` : ''}
 			</p>
@@ -1241,6 +1301,16 @@
 				{/each}
 			</div>
 			<button class="st-edit" aria-label="Настроить вкладки" title="Вкладки" onclick={() => (tabsEditing = true)}><PanelsTopLeft size={20} /></button>
+		</div>
+	{/if}
+	{#if practices.some((p) => !isArea(p) && inTab(p))}
+		<!-- 11.12.2026: the open tab's tools — its week, the next view (remembered by the tab), its statistics -->
+		{@const SkinIcon = SKIN_ICON[skin]}
+		<div class="tab-tools">
+			<span class="tt-sum">{#if tabWeek.planned}неделя: {tabWeek.done} из {tabWeek.planned}{:else if tabWeek.bonus}неделя: {tabWeek.bonus} сверх плана{/if}</span>
+			<a class="tt" href="/?tab=week&skills={scopeKey}" aria-label="Неделя{curTab ? ` вкладки «${curTab.name}»` : ''}" title="Неделя"><CalendarRange size={20} /></a>
+			<button class="tt" aria-label="Вид: {skinLabel(skin)}. Дальше — {skinLabel(nextSkin(skin))}" title="Вид: {skinLabel(skin)} → {skinLabel(nextSkin(skin))}" disabled={reorder} onclick={() => setLayout(nextSkin(skin))}><SkinIcon size={20} /></button>
+			<a class="tt" href="/skills/stats?tab={scopeKey}&from=today" aria-label="Статистика{curTab ? ` вкладки «${curTab.name}»` : ''}" title="Статистика"><ChartLine size={20} /></a>
 		</div>
 	{/if}
 	{#if viewDay === today && dueCheck}
@@ -2730,6 +2800,58 @@
 		border: 0;
 		background: none;
 		color: var(--muted);
+	}
+	/* 11.12.2026: the open tab's tools under the tabs */
+	.tab-tools {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		margin: -6px -8px 6px 0;
+	}
+	.tt-sum {
+		flex: 1;
+		min-width: 0;
+		font-size: 13px;
+		color: var(--muted);
+	}
+	.tt {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: 44px;
+		height: 40px;
+		padding: 0;
+		border: 0;
+		border-radius: 10px;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.tt:disabled {
+		opacity: 0.4;
+	}
+	.scope-week {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 0 10px;
+		padding: 8px 4px 8px 12px;
+		border-radius: 12px;
+		background: var(--surface);
+	}
+	.sw-line {
+		flex: 1;
+		margin: 0;
+		font-size: 14px;
+	}
+	.sw-tools {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.sw-tools .link {
+		padding: 0 8px;
+		font-size: 14px;
 	}
 	/* #12: the sections of «Сделать что-то ещё» */
 	.sub-title {

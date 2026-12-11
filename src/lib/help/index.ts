@@ -49,5 +49,8 @@ export const ICON_NAMES = [
 	'trophy',
 	'x',
 	'maximize',
-	'trash'
+	'trash',
+	'week-range',
+	'stats',
+	'skin'
 ] as const;

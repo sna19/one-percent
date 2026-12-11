@@ -1,5 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import type { SkillTab } from '../types.js';
+import { SKINS } from '../skins/skins.js';
 import type { Db } from './db.js';
 import { goals, skillTabs } from './schema.js';
 import { InputError, nextOrder, setOrder } from './settings.js';
@@ -9,7 +10,7 @@ import { InputError, nextOrder, setOrder } from './settings.js';
  * «Остальное», which the screen adds by itself). The first tab is the main one: the screen opens on it.
  */
 export function listSkillTabs(db: Db): SkillTab[] {
-	return db.select({ id: skillTabs.id, name: skillTabs.name }).from(skillTabs).orderBy(asc(skillTabs.sortOrder), asc(skillTabs.id)).all();
+	return db.select({ id: skillTabs.id, name: skillTabs.name, skin: skillTabs.skin }).from(skillTabs).orderBy(asc(skillTabs.sortOrder), asc(skillTabs.id)).all();
 }
 
 const nameOf = (v: unknown) => {
@@ -35,6 +36,17 @@ export function deleteSkillTab(db: Db, id: number) {
 		tx.update(goals).set({ skillTabId: null }).where(eq(goals.skillTabId, id)).run();
 		tx.delete(skillTabs).where(eq(skillTabs.id, id)).run();
 	});
+}
+
+/** 11.12.2026: the view the tab remembers (owner: «для этой вкладки он запомнит вид навыка»); null — the common one */
+export function setSkillTabSkin(db: Db, id: number, skin: unknown) {
+	if (skin !== null && !SKINS.some((s) => s.value === skin)) throw new InputError('Нет такого вида');
+	const r = db
+		.update(skillTabs)
+		.set({ skin: skin as string | null })
+		.where(eq(skillTabs.id, id))
+		.run();
+	if (!r.changes) throw new InputError('Вкладка не найдена');
 }
 
 export const orderSkillTabs = (db: Db, ids: number[]) => setOrder(db, 'skillTab', ids);

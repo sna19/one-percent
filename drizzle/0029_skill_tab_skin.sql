@@ -1,0 +1,1 @@
+ALTER TABLE `skill_tabs` ADD `skin` text;

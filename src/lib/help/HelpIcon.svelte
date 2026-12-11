@@ -35,6 +35,9 @@
 	import X from '@lucide/svelte/icons/x';
 	import Maximize2 from '@lucide/svelte/icons/maximize-2';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import CalendarRange from '@lucide/svelte/icons/calendar-range';
+	import ChartLine from '@lucide/svelte/icons/chart-line';
+	import Sprout from '@lucide/svelte/icons/sprout';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -77,7 +80,10 @@
 		trophy: Trophy,
 		x: X,
 		maximize: Maximize2,
-		trash: Trash2
+		trash: Trash2,
+		'week-range': CalendarRange,
+		stats: ChartLine,
+		skin: Sprout
 	};
 	const Icon = $derived(MAP[name]);
 </script>

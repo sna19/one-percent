@@ -23,6 +23,11 @@ export const SKINS: { value: SkinSetting; label: string; hint: string }[] = [
 /** the views «каждый день другой» goes through, in this order */
 export const ROTATION: Skin[] = ['garden', 'rings', 'sky', 'strip', 'zones'];
 
+/** 11.12.2026: the order one tap on «Вид» goes through, on every tab (owner: «меняющую вид навыка по-порядку») */
+export const SKIN_CYCLE: Skin[] = ['garden', 'rings', 'sky', 'strip', 'zones', 'classic'];
+export const nextSkin = (s: Skin): Skin => SKIN_CYCLE[(SKIN_CYCLE.indexOf(s) + 1) % SKIN_CYCLE.length];
+export const skinLabel = (s: SkinSetting) => SKINS.find((x) => x.value === s)?.label ?? s;
+
 /** the view of a day: the chosen one, or the day's turn in the rotation (the same all day long, on every device) */
 export function skinOf(setting: unknown, day: DateStr): Skin {
 	if (typeof setting === 'string' && setting !== 'rotate' && SKINS.some((s) => s.value === setting)) return setting as Skin;

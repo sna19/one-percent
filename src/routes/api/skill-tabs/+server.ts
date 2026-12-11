@@ -1,11 +1,11 @@
 import { error, json } from '@sveltejs/kit';
 import { getDb } from '#lib/server/db.js';
 import { InputError } from '#lib/server/settings.js';
-import { createSkillTab, deleteSkillTab, listSkillTabs, orderSkillTabs, renameSkillTab, setGoalTab } from '#lib/server/skillTabs.js';
+import { createSkillTab, deleteSkillTab, listSkillTabs, orderSkillTabs, renameSkillTab, setGoalTab, setSkillTabSkin } from '#lib/server/skillTabs.js';
 
 const int = (v: unknown) => (Number.isInteger(v) ? (v as number) : error(400, 'expected integer id'));
 
-/** 9.12.2026 — the tabs of «Навыки». POST { action: create | rename | delete | order | goal, … } → { tabs }. */
+/** 9.12.2026 — the tabs of «Навыки». POST { action: create | rename | delete | order | skin | goal, … } → { tabs }. */
 export async function POST({ request }) {
 	const b = await request.json().catch(() => null);
 	if (!b || typeof b.action !== 'string') error(400, 'expected { action, … }');
@@ -24,6 +24,9 @@ export async function POST({ request }) {
 				break;
 			case 'order':
 				orderSkillTabs(db, b.ids);
+				break;
+			case 'skin':
+				setSkillTabSkin(db, int(b.id), b.skin ?? null);
 				break;
 			case 'goal':
 				setGoalTab(db, int(b.goalId), b.tabId === null ? null : int(b.tabId));

@@ -96,4 +96,6 @@ export interface WeekData {
 export interface SkillTab {
 	id: number;
 	name: string;
+	/** 11.12.2026: the tab's own view (a skin or 'rotate'); null — the common setting */
+	skin?: string | null;
 }

@@ -48,6 +48,8 @@ export const skillTabs = sqliteTable('skill_tabs', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	name: text('name').notNull(),
 	sortOrder: integer('sort_order').notNull().default(0),
+	/** 11.12.2026: the tab's own view of the skills (lib/skins: a view or 'rotate'); null — the common «Вид навыков» */
+	skin: text('skin'),
 	createdAt: createdAt()
 });
 
