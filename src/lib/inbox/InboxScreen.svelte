@@ -17,6 +17,9 @@
 	import type { PracticeView } from '../types.js';
 	import type { DateStr } from '../dates.js';
 	import ItemSheet from './ItemSheet.svelte';
+	import RichEditor from '../RichEditor.svelte';
+	import NoteInline from '../NoteInline.svelte';
+	import { firstTextBlock } from '../note.js';
 	import { inbox } from './state.svelte.js';
 
 	/**
@@ -35,7 +38,9 @@
 	}
 	let { practices, today, onChanged, reviewNext = false }: Props = $props();
 
-	let draft = $state('');
+	/* 12.12.2026: the write field is a formatted note — colour and marker by the hook above it, folded by default */
+	let quick = $state<RichEditor | undefined>();
+	let draftEmpty = $state(true);
 	let openItem = $state<InboxItemView | null>(null);
 	let showHistory = $state(false);
 	const now = $derived(new Date(`${today}T23:59:59`));
@@ -197,15 +202,8 @@
 	}
 
 	async function save() {
-		const t = draft;
-		draft = '';
-		await inbox.add(t, cur && cur !== 'none' ? cur.id : null);
-	}
-	function keydown(e: KeyboardEvent) {
-		if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-			e.preventDefault();
-			save();
-		}
+		const d = quick?.take();
+		if (d) await inbox.add(d, cur && cur !== 'none' ? cur.id : null);
 	}
 
 	const fmtTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -217,7 +215,7 @@
 		if (days === 1) return `вчера, ${fmtTime.format(d)}`;
 		return fmtDay.format(d);
 	}
-	/** The first paragraph whole (the rest is seen when the item is opened). */
+	/** The first paragraph whole (the rest is seen when the item is opened); a row shows it with its colours and marks */
 	const firstPara = firstLineOf;
 	const more = (i: InboxItemView) => docToPlain(i.text).split('\n').filter((l) => l.trim()).length > 1;
 
@@ -272,6 +270,7 @@
 	{@const dx = swipe?.key === i.clientId ? swipe.dx : 0}
 	{@const age = ageDays(i.createdAt, now)}
 	{@const f = chip ? folderOf(i) : null}
+	{@const b = firstTextBlock(i.text)}
 	<li class="slot">
 		<span class="under left" class:shown={dx > 0}>В папку…</span>
 		<span class="under right" class:shown={dx < 0}>Удалить</span>
@@ -287,7 +286,7 @@
 			onpointercancel={() => (swipe = null)}
 			onclick={() => tap(i)}
 		>
-			<span class="t">{firstPara(i)}{#if more(i)}<span class="more"> …</span>{/if}</span>
+			<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
 			<span class="meta">
 				{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}
 				{when(sort === 'updated' ? i.updatedAt : i.createdAt)}{#if sort === 'updated' && i.updatedAt !== i.createdAt}{' · изм.'}{/if}
@@ -305,8 +304,20 @@
 {/snippet}
 
 <div class="write">
-	<textarea bind:value={draft} onkeydown={keydown} rows="2" placeholder={cur && cur !== 'none' ? `Записать мысль в «${cur.name}»…` : 'Записать мысль…'} aria-label="Новая запись"></textarea>
-	{#if draft.trim()}<button class="save" onclick={save}>Готово</button>{/if}
+	<div class="field">
+		<RichEditor
+			bind:this={quick}
+			bind:empty={draftEmpty}
+			doc={null}
+			fold
+			compact
+			grow
+			label="Новая запись"
+			placeholder={cur && cur !== 'none' ? `Записать мысль в «${cur.name}»…` : 'Записать мысль…'}
+			onSubmit={save}
+		/>
+	</div>
+	{#if !draftEmpty}<button class="save" onclick={save}>Готово</button>{/if}
 </div>
 
 {#if inbox.error}<p class="error" role="alert">{inbox.error}</p>{/if}
@@ -407,8 +418,9 @@
 	{#if showHistory}
 		<ul class="items history">
 			{#each inbox.history as i (i.clientId)}
+				{@const b = firstTextBlock(i.text)}
 				<li class="hrow">
-					<span class="t">{firstPara(i)}<span class="meta">{i.target ?? STATUS[i.status]} · {when(i.closedAt ?? i.createdAt)}</span></span>
+					<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}<span class="meta">{i.target ?? STATUS[i.status]} · {when(i.closedAt ?? i.createdAt)}</span></span>
 					<button class="restore" onclick={() => restore(i)}>Вернуть</button>
 				</li>
 			{/each}
@@ -483,17 +495,10 @@
 		align-items: flex-end;
 		margin: 4px 0 12px;
 	}
-	.write textarea {
+	.write .field {
 		flex: 1;
-		box-sizing: border-box;
-		padding: 10px 12px;
-		border: 1px solid var(--line);
-		border-radius: 12px;
-		background: var(--surface);
-		color: var(--text);
-		font: inherit;
-		font-size: 16px;
-		resize: none;
+		min-width: 0;
+		--field-bg: var(--surface);
 	}
 	.save {
 		min-height: 44px;

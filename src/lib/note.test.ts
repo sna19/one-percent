@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstLine, firstBlockDoc, isNoteDoc, safeHref, sanitizeLinks, type NoteDoc } from './note.js';
+import { firstLine, firstBlockDoc, firstTextBlock, isNoteDoc, safeHref, sanitizeLinks, type NoteDoc } from './note.js';
 
 const doc = (...content: object[]) => ({ type: 'doc', content }) as NoteDoc;
 const p = (...t: string[]) => ({ type: 'paragraph', content: t.map((text) => ({ type: 'text', text })) });
@@ -18,6 +18,18 @@ describe('firstLine', () => {
 	it('empty note has no line', () => {
 		expect(firstLine(doc({ type: 'paragraph' }))).toBe('');
 		expect(firstLine(null)).toBe('');
+	});
+});
+
+describe('firstTextBlock', () => {
+	it('is the first block with text, its marks kept — what an inbox row shows', () => {
+		const marked = { type: 'paragraph', content: [{ type: 'text', text: 'подарок', marks: [{ type: 'highlight', attrs: { color: 'var(--hl-green)' } }] }] };
+		expect(firstTextBlock(doc({ type: 'paragraph' }, marked, p('потом')))).toEqual(marked);
+		expect(firstTextBlock(doc({ type: 'taskList', content: [{ type: 'taskItem', content: [p('шаг')] }] }))).toEqual(p('шаг'));
+	});
+	it('none in an empty note', () => {
+		expect(firstTextBlock(doc({ type: 'paragraph' }))).toBeNull();
+		expect(firstTextBlock(undefined)).toBeNull();
 	});
 });
 

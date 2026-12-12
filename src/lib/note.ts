@@ -21,21 +21,26 @@ function textOf(n: NoteNode): string {
 	return (n.content ?? []).map(textOf).join('');
 }
 
-/** First non-empty text block (paragraph, list or checklist item), plain, on one line. */
-export function firstLine(doc: NoteDoc | null | undefined): string {
-	const walk = (nodes: NoteNode[] | undefined): string => {
+/** The first non-empty text block (a paragraph, a heading, the text of a list or checklist item), marks kept. */
+export function firstTextBlock(doc: NoteDoc | null | undefined): NoteNode | null {
+	const walk = (nodes: NoteNode[] | undefined): NoteNode | null => {
 		for (const n of nodes ?? []) {
 			if (BLOCKS.has(n.type)) {
-				const t = textOf(n).replace(/\s+/g, ' ').trim();
-				if (t) return t;
+				if (textOf(n).trim()) return n;
 			} else {
-				const t = walk(n.content);
-				if (t) return t;
+				const f = walk(n.content);
+				if (f) return f;
 			}
 		}
-		return '';
+		return null;
 	};
-	return doc ? walk(doc.content) : '';
+	return doc ? walk(doc.content) : null;
+}
+
+/** First non-empty text block (paragraph, list or checklist item), plain, on one line. */
+export function firstLine(doc: NoteDoc | null | undefined): string {
+	const b = firstTextBlock(doc);
+	return b ? textOf(b).replace(/\s+/g, ' ').trim() : '';
 }
 
 /**

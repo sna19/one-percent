@@ -14,7 +14,7 @@
 	import { colorOf } from '../palette.js';
 	import { treeOfPractices } from '../tree.js';
 	import { dayTitle } from '../today.js';
-	import { docToPlain, joinDoc, splitDoc, type InboxItemView } from '../inbox.js';
+	import { docToPlain, joinDoc, type InboxItemView } from '../inbox.js';
 	import RichEditor from '../RichEditor.svelte';
 	import type { NoteDoc } from '../note.js';
 	import type { PracticeView } from '../types.js';
@@ -42,16 +42,13 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	/*
-	 * the thought is the first line (a title when sorted), «Подробно» is the rest (a note when sorted) — a formatted
-	 * note in the shared editor (30.11.2026): colours, markers, lists, a checklist, the whole screen by ⤢
+	 * the thought is the first line (a title when sorted), the rest are its details (a note when sorted). Since
+	 * 12.12.2026 both are one formatted note in the shared editor — the thought can be coloured and marked too; its
+	 * first paragraph looks like a title, the toolbar is folded behind the hook on the field's top edge.
 	 */
-	// svelte-ignore state_referenced_locally
-	const parts = splitDoc(item.text);
-	let head = $state(parts.title);
-	let details = $state<NoteDoc | null>(parts.rest);
+	let text = $state<NoteDoc | null>(null);
+	let edited = false;
 	let rich = $state<RichEditor | undefined>();
-	// svelte-ignore state_referenced_locally
-	let original = JSON.stringify(joinDoc(parts.title, parts.rest));
 
 	const sort = $derived(inbox.sort);
 	const tree = $derived(treeOfPractices(practices));
@@ -69,12 +66,12 @@
 
 	async function saveText() {
 		rich?.flush();
-		const doc = joinDoc(head, details);
-		if (item.id === null || !doc.content?.length || JSON.stringify(doc) === original) return;
+		if (item.id === null || !edited || !text) return;
+		const doc = joinDoc('', text);
 		try {
 			await inbox.act({ action: 'edit', id: item.id, text: doc });
 			// saved: a second save of the same text would only move its «изменено»
-			original = JSON.stringify(doc);
+			edited = false;
 		} catch {
 			/* kept on screen; the next sort uses the old text */
 		}
@@ -194,20 +191,19 @@
 				<p class="muted">Запись ещё не отправлена: разобрать её можно, когда будет связь.</p>
 				<p class="text">{docToPlain(item.text)}</p>
 			{:else}
-				<!-- the thought itself, one line; under it «Подробно» — a field for the details; ⤢ opens it on the whole screen (#23) -->
-				<textarea
-					class="head"
-					bind:value={head}
-					rows={Math.min(4, Math.ceil(head.length / 34) || 1)}
-					aria-label="Мысль"
-					onkeydown={(e) => {
-						if (e.key === 'Enter') {
-							e.preventDefault();
-							rich?.focus();
-						}
-					}}
-				></textarea>
-				<div class="tf"><RichEditor bind:this={rich} grow label={head.trim() || 'Подробно'} placeholder="Подробно…" doc={details} onChange={(d) => (details = d)} /></div>
+				<!-- the thought is the first line, its details below; colours, markers and lists by the hook; ⤢ — the whole screen -->
+				<div class="tf">
+					<RichEditor
+						bind:this={rich}
+						grow
+						fold
+						titled
+						label="Запись"
+						placeholder="Мысль… С новой строки — подробности"
+						doc={item.text}
+						onChange={(d) => ((text = d), (edited = true))}
+					/>
+				</div>
 			{/if}
 			<ul class="actions">
 				{#if !item.pending}
@@ -328,27 +324,9 @@
 		overflow-y: auto;
 		-webkit-overflow-scrolling: touch;
 	}
-	textarea {
-		display: block;
-		width: 100%;
-		box-sizing: border-box;
-		padding: 10px 12px;
-		border: 1px solid var(--line);
-		border-radius: 12px;
-		background: var(--bg);
-		color: var(--text);
-		font: inherit;
-		font-size: 16px;
-		resize: vertical;
-	}
-	textarea.head {
-		margin-bottom: 8px;
-		resize: none;
-		font-weight: 600;
-		field-sizing: content;
-	}
 	.tf {
-		margin-bottom: 8px;
+		margin: 6px 0 8px;
+		--field-bg: var(--bg);
 	}
 	.row.cur {
 		font-weight: 700;

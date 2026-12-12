@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
+	import { slide } from 'svelte/transition';
 	import { Editor } from '@tiptap/core';
 	import StarterKit from '@tiptap/starter-kit';
 	import Highlight from '@tiptap/extension-highlight';
@@ -20,17 +21,40 @@
 	 * a heading, the text's colour and a marker of five colours, list, numbered list, checklist, link, «clear»
 	 * (30.11.2026). Saves itself shortly after typing and on `flush()`. `grow`: the field grows with the text up to a
 	 * reasonable height, then scrolls; ⤢ opens it on the whole screen, «Готово» brings it back.
+	 * `fold` (12.12.2026, the inbox): the toolbar is folded away, a small hook on the field's top edge shows it and
+	 * hides it again — it never opens by itself.
 	 */
 	interface Props {
 		doc: NoteDoc | null;
-		onChange: (doc: NoteDoc | null) => void;
+		onChange?: (doc: NoteDoc | null) => void;
 		/** accessible name of the field, also the title of the full-screen view */
 		label?: string;
 		placeholder?: string;
 		/** inline field that grows with the text (screens); otherwise it fills its sheet */
 		grow?: boolean;
+		/** the toolbar folded behind a hook on the field's top edge */
+		fold?: boolean;
+		/** a field of two lines (quick writing) that grows with the text */
+		compact?: boolean;
+		/** the first paragraph looks like a title (an inbox item: the thought, then its details) */
+		titled?: boolean;
+		/** ⌘/Ctrl + Enter */
+		onSubmit?: () => void;
+		/** the field has no text (bindable) */
+		empty?: boolean;
 	}
-	let { doc, onChange, label = 'Заметка', placeholder = '', grow = false }: Props = $props();
+	let {
+		doc,
+		onChange,
+		label = 'Заметка',
+		placeholder = '',
+		grow = false,
+		fold = false,
+		compact = false,
+		titled = false,
+		onSubmit,
+		empty = $bindable(true)
+	}: Props = $props();
 
 	let host: HTMLDivElement;
 	let editor: Editor | undefined;
@@ -38,14 +62,25 @@
 	let dirty = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let full = $state(false);
-	// svelte-ignore state_referenced_locally
-	let empty = $state(!doc);
+	/** the folded toolbar is shown */
+	let unfolded = $state(false);
+	const bar = $derived(!fold || unfolded || full);
 
 	function save() {
 		clearTimeout(timer);
 		if (!editor || !dirty) return;
 		dirty = false;
-		onChange(editor.isEmpty ? null : (editor.getJSON() as NoteDoc));
+		onChange?.(editor.isEmpty ? null : (editor.getJSON() as NoteDoc));
+	}
+	/** the text as it is now, and the field emptied for the next one (quick writing) */
+	export function take(): NoteDoc | null {
+		if (!editor) return null;
+		clearTimeout(timer);
+		dirty = false;
+		const d = editor.isEmpty ? null : (editor.getJSON() as NoteDoc);
+		editor.commands.clearContent(false);
+		swatches = null;
+		return d;
 	}
 	/** save now (closing a sheet, switching notes) */
 	export function flush() {
@@ -85,7 +120,15 @@
 				})
 			],
 			content: doc ?? '',
-			editorProps: { attributes: { 'aria-label': label, class: 'note-editor' } },
+			editorProps: {
+				attributes: { 'aria-label': label, class: 'note-editor' },
+				handleKeyDown: (_view, e) => {
+					if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || !onSubmit) return false;
+					e.preventDefault();
+					onSubmit();
+					return true;
+				}
+			},
 			onUpdate: () => {
 				dirty = true;
 				clearTimeout(timer);
@@ -96,6 +139,7 @@
 				empty = !!editor?.isEmpty;
 			}
 		});
+		empty = editor.isEmpty;
 	});
 
 	onDestroy(() => {
@@ -227,68 +271,86 @@
 
 </script>
 
-<div class="rich" class:grow class:full>
+<div class="rich" class:grow class:full class:fold class:joined={fold && unfolded} class:compact class:titled>
 	{#if full}
 		<header class="full-head">
 			<span>{label}</span>
 			<button class="done" onclick={() => { save(); full = false; }}>Готово</button>
 		</header>
 	{/if}
-	<div class="toolbar" role="toolbar" aria-label="Форматирование">
-		{#each tools as t (t.name)}
-			<button
-				class="tool tool-{t.name}"
-				class:on={isActive(t.name)}
-				aria-label={t.label}
-				aria-pressed={isActive(t.name)}
-				onpointerdown={(e) => e.preventDefault()}
-				onclick={() => editor && t.run(editor)}>{t.icon}</button
+	{#if fold && !full}
+		<button
+			class="hook"
+			class:open={unfolded}
+			aria-label={unfolded ? 'Скрыть оформление' : 'Оформление: цвет, маркер, списки'}
+			aria-expanded={unfolded}
+			title={unfolded ? 'Скрыть оформление' : 'Оформление'}
+			onpointerdown={(e) => e.preventDefault()}
+			onclick={() => {
+				unfolded = !unfolded;
+				swatches = null;
+			}}><span></span></button
+		>
+	{/if}
+	{#if bar}
+	<div class="bar" transition:slide={{ duration: fold ? 160 : 0 }}>
+		<div class="toolbar" role="toolbar" aria-label="Форматирование">
+			{#each tools as t (t.name)}
+				<button
+					class="tool tool-{t.name}"
+					class:on={isActive(t.name)}
+					aria-label={t.label}
+					aria-pressed={isActive(t.name)}
+					onpointerdown={(e) => e.preventDefault()}
+					onclick={() => editor && t.run(editor)}>{t.icon}</button
+				>
+			{/each}
+			<button class="tool" class:on={swatches === 'ink' || !!inkNow} aria-label="Цвет текста" aria-expanded={swatches === 'ink'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'ink' ? null : 'ink')}
+				><span class="inkmark" style:color={inkNow ? `var(--ink-${inkNow})` : undefined}><Baseline size={18} /></span></button
 			>
-		{/each}
-		<button class="tool" class:on={swatches === 'ink' || !!inkNow} aria-label="Цвет текста" aria-expanded={swatches === 'ink'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'ink' ? null : 'ink')}
-			><span class="inkmark" style:color={inkNow ? `var(--ink-${inkNow})` : undefined}><Baseline size={18} /></span></button
-		>
-		<button class="tool" class:on={swatches === 'marker' || !!markerNow} aria-label="Маркер" aria-expanded={swatches === 'marker'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'marker' ? null : 'marker')}
-			><span class="hlmark" style:background={markerNow ? MARKERS[markerNow] : undefined}><Highlighter size={17} /></span></button
-		>
-		{#each lists as t (t.name)}
-			<button class="tool" class:on={isActive(t.name)} aria-label={t.label} aria-pressed={isActive(t.name)} onpointerdown={(e) => e.preventDefault()} onclick={() => editor && t.run(editor)}>{t.icon}</button>
-		{/each}
-		<button class="tool" class:on={isActive('orderedList')} aria-label="Нумерованный список" aria-pressed={isActive('orderedList')} onpointerdown={(e) => e.preventDefault()} onclick={() => editor?.chain().focus().toggleOrderedList().run()}
-			><ListOrdered size={18} /></button
-		>
-		<button class="tool" aria-label="Убрать оформление" onpointerdown={(e) => e.preventDefault()} onclick={clear}><RemoveFormatting size={18} /></button>
-		<button
-			class="tool"
-			class:on={isActive('link') || !!linkForm}
-			aria-label="Ссылка"
-			aria-pressed={isActive('link')}
-			onpointerdown={(e) => e.preventDefault()}
-			onclick={() => (linkForm ? (linkForm = null) : openLinkForm())}><LinkIcon size={18} /></button
-		>
-		<button
-			class="tool"
-			class:on={full}
-			aria-label={full ? 'Свернуть' : 'На весь экран'}
-			aria-pressed={full}
-			onpointerdown={(e) => e.preventDefault()}
-			onclick={() => (full = !full)}><Maximize2 size={17} /></button
-		>
+			<button class="tool" class:on={swatches === 'marker' || !!markerNow} aria-label="Маркер" aria-expanded={swatches === 'marker'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'marker' ? null : 'marker')}
+				><span class="hlmark" style:background={markerNow ? MARKERS[markerNow] : undefined}><Highlighter size={17} /></span></button
+			>
+			{#each lists as t (t.name)}
+				<button class="tool" class:on={isActive(t.name)} aria-label={t.label} aria-pressed={isActive(t.name)} onpointerdown={(e) => e.preventDefault()} onclick={() => editor && t.run(editor)}>{t.icon}</button>
+			{/each}
+			<button class="tool" class:on={isActive('orderedList')} aria-label="Нумерованный список" aria-pressed={isActive('orderedList')} onpointerdown={(e) => e.preventDefault()} onclick={() => editor?.chain().focus().toggleOrderedList().run()}
+				><ListOrdered size={18} /></button
+			>
+			<button class="tool" aria-label="Убрать оформление" onpointerdown={(e) => e.preventDefault()} onclick={clear}><RemoveFormatting size={18} /></button>
+			<button
+				class="tool"
+				class:on={isActive('link') || !!linkForm}
+				aria-label="Ссылка"
+				aria-pressed={isActive('link')}
+				onpointerdown={(e) => e.preventDefault()}
+				onclick={() => (linkForm ? (linkForm = null) : openLinkForm())}><LinkIcon size={18} /></button
+			>
+			<button
+				class="tool"
+				class:on={full}
+				aria-label={full ? 'Свернуть' : 'На весь экран'}
+				aria-pressed={full}
+				onpointerdown={(e) => e.preventDefault()}
+				onclick={() => (full = !full)}><Maximize2 size={17} /></button
+			>
+		</div>
+		{#if swatches === 'ink'}
+			<div class="swatches" role="toolbar" aria-label="Цвет текста">
+				<button class="sw none" aria-label="Обычный цвет" aria-pressed={!inkNow} onpointerdown={(e) => e.preventDefault()} onclick={() => ink(null)}>A</button>
+				{#each INKS as k (k)}
+					<button class="sw" class:on={inkNow === k} style:--sw="var(--ink-{k})" aria-label={palette[k].name} aria-pressed={inkNow === k} onpointerdown={(e) => e.preventDefault()} onclick={() => ink(k)}>A</button>
+				{/each}
+			</div>
+		{:else if swatches === 'marker'}
+			<div class="swatches" role="toolbar" aria-label="Маркер">
+				<button class="sw none" aria-label="Без маркера" aria-pressed={!markerNow} onpointerdown={(e) => e.preventDefault()} onclick={() => marker(null)}>A</button>
+				{#each Object.keys(MARKERS) as k (k)}
+					<button class="sw hl" class:on={markerNow === k} style:--sw={MARKERS[k as MarkerKey]} aria-label="Маркер {MARKER_NAMES[k as MarkerKey]}" aria-pressed={markerNow === k} onpointerdown={(e) => e.preventDefault()} onclick={() => marker(k as MarkerKey)}>A</button>
+				{/each}
+			</div>
+		{/if}
 	</div>
-	{#if swatches === 'ink'}
-		<div class="swatches" role="toolbar" aria-label="Цвет текста">
-			<button class="sw none" aria-label="Обычный цвет" aria-pressed={!inkNow} onpointerdown={(e) => e.preventDefault()} onclick={() => ink(null)}>A</button>
-			{#each INKS as k (k)}
-				<button class="sw" class:on={inkNow === k} style:--sw="var(--ink-{k})" aria-label={palette[k].name} aria-pressed={inkNow === k} onpointerdown={(e) => e.preventDefault()} onclick={() => ink(k)}>A</button>
-			{/each}
-		</div>
-	{:else if swatches === 'marker'}
-		<div class="swatches" role="toolbar" aria-label="Маркер">
-			<button class="sw none" aria-label="Без маркера" aria-pressed={!markerNow} onpointerdown={(e) => e.preventDefault()} onclick={() => marker(null)}>A</button>
-			{#each Object.keys(MARKERS) as k (k)}
-				<button class="sw hl" class:on={markerNow === k} style:--sw={MARKERS[k as MarkerKey]} aria-label="Маркер {MARKER_NAMES[k as MarkerKey]}" aria-pressed={markerNow === k} onpointerdown={(e) => e.preventDefault()} onclick={() => marker(k as MarkerKey)}>A</button>
-			{/each}
-		</div>
 	{/if}
 	{#if linkForm}
 		<!-- novalidate: «example.com» without a scheme is fine, safeHref adds https:// -->
@@ -426,6 +488,127 @@
 		font-size: 16px;
 		pointer-events: none;
 	}
+	/* the toolbar and its colours as one block */
+	.bar {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	/*
+	 * fold (12.12.2026): the field is one card — the toolbar, when shown, is its top row — and a small hook sits on
+	 * the card's top edge. The card's colour comes from the place (--field-bg), so the hook's ring cuts the border.
+	 */
+	.rich.fold:not(.full) {
+		gap: 0;
+		padding-top: 4px;
+	}
+	.hook {
+		position: relative;
+		z-index: 1;
+		align-self: center;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 72px;
+		height: 18px;
+		margin: -9px 0 -9px;
+		padding: 0;
+		border: none;
+		background: none;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+	/* a bigger target than the hook itself, mostly above the field */
+	.hook::before {
+		content: '';
+		position: absolute;
+		inset: -12px -8px -6px;
+	}
+	.hook span {
+		width: 34px;
+		height: 5px;
+		border-radius: 3px;
+		background: var(--muted);
+		opacity: 0.5;
+		box-shadow: 0 0 0 4px var(--field-bg, var(--surface));
+		transition:
+			width 0.16s,
+			opacity 0.16s;
+	}
+	.hook:hover span,
+	.hook.open span {
+		opacity: 0.85;
+	}
+	.hook.open span {
+		width: 22px;
+	}
+	.rich.fold:not(.full) .bar {
+		gap: 0;
+		padding: 6px 4px 2px;
+		border: 1px solid var(--line);
+		border-bottom: none;
+		border-radius: 12px 12px 0 0;
+		background: var(--field-bg, transparent);
+	}
+	.rich.fold:not(.full) .toolbar,
+	.rich.fold:not(.full) .swatches {
+		background: none;
+	}
+	/* folded away it is one row that scrolls sideways: the field stays a field, not a panel of buttons */
+	.rich.fold:not(.full) .toolbar,
+	.rich.fold:not(.full) .swatches {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		scrollbar-width: none;
+		-webkit-overflow-scrolling: touch;
+	}
+	.rich.fold:not(.full) .toolbar::-webkit-scrollbar,
+	.rich.fold:not(.full) .swatches::-webkit-scrollbar {
+		display: none;
+	}
+	.rich.fold:not(.full) .tool {
+		width: 40px;
+	}
+	/* on the phone the row does not fit: its edge fades — there is more to the right */
+	@media (max-width: 559px) {
+		.rich.fold:not(.full) .toolbar {
+			mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+		}
+	}
+	.rich.fold:not(.full) .sw {
+		flex: none;
+	}
+	.rich.fold:not(.full) .editor {
+		border-radius: 12px;
+		background: var(--field-bg, transparent);
+	}
+	.rich.joined:not(.full) .editor {
+		border-top-style: dashed;
+		border-top-left-radius: 0;
+		border-top-right-radius: 0;
+	}
+	.rich.fold:not(.full) .link-form,
+	.rich.fold:not(.full) .link-bar {
+		margin: 6px 0;
+	}
+	/* quick writing: two lines that grow with the text */
+	.rich.compact .editor {
+		min-height: 0;
+	}
+	.rich.compact .editor :global(.note-editor) {
+		min-height: 52px;
+	}
+	.rich.compact .editor :global(.note-editor p) {
+		margin: 9px 0;
+	}
+	/* the thought: the first paragraph of an inbox item */
+	.rich.titled .editor :global(.note-editor > p:first-child),
+	.rich.titled .editor :global(.note-editor > h3:first-child) {
+		font-weight: 600;
+	}
+	.rich.titled .editor :global(.note-editor > p:first-child) {
+		font-size: 17px;
+	}
 	/* buttons of one size, side by side from the left: on a wide screen they stay together, on the phone they wrap */
 	.toolbar {
 		display: flex;
@@ -531,7 +714,8 @@
 	}
 	.editor :global(.note-editor mark) {
 		background: #f5d76e;
-		color: #1d1d1f;
+		/* Tiptap writes «color: inherit» on a coloured marker: light text on a light marker in the dark theme */
+		color: #1d1d1f !important;
 		border-radius: 3px;
 		padding: 0 2px;
 	}

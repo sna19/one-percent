@@ -1,5 +1,6 @@
 import { cacheInbox, cachedInbox, dropInbox, enqueueInbox, flush, pendingInbox } from '../store.js';
-import { plainToDoc, type InboxFolderView, type InboxItemView } from '../inbox.js';
+import { joinDoc, plainToDoc, type InboxFolderView, type InboxItemView } from '../inbox.js';
+import { isEmptyNote, type NoteDoc } from '../note.js';
 import type { DateStr } from '../dates.js';
 
 /** What sorting needs from the server: the days offered, what is planned on them, goals and categories. */
@@ -75,10 +76,14 @@ class Inbox {
 		}
 	}
 
-	/** Quick capture: into the list at once, then the queue, then the server when there is network. */
-	async add(text: string, folderId: number | null = null) {
-		if (!text.trim()) return;
-		const w = { clientId: newId(), text: plainToDoc(text), createdAt: new Date().toISOString(), folderId };
+	/**
+	 * Quick capture: into the list at once, then the queue, then the server when there is network. The text is plain
+	 * (the capture sheet) or a formatted note (the inbox's write field, 12.12.2026).
+	 */
+	async add(text: string | NoteDoc, folderId: number | null = null) {
+		const doc = typeof text === 'string' ? plainToDoc(text) : joinDoc('', text);
+		if (isEmptyNote(doc)) return;
+		const w = { clientId: newId(), text: doc, createdAt: new Date().toISOString(), folderId };
 		this.open = [{ id: null, ...w, updatedAt: w.createdAt, status: 'open', closedAt: null, target: null, pending: true }, ...this.open];
 		const f = this.folders.find((x) => x.id === folderId);
 		this.say(f ? `В папке «${f.name}»` : 'Во входящих');

@@ -68,59 +68,65 @@ export const pending = async (): Promise<Mark[]> =>
 	(await idbEntries<string, Mark>(queue).catch(() => [])).map(([, m]) => m);
 
 let flushing: Promise<number> | undefined;
+/** a flush was asked for while one was running: what was queued meanwhile goes in one more round */
+let again = false;
 
 /** Sends queued marks; returns how many are still pending. */
 export function flush(): Promise<number> {
+	if (flushing) again = true;
 	flushing ??= (async () => {
 		try {
-			for (const m of await pending()) {
-				const r = await fetch('/api/entries', {
-					method: 'PUT',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(m)
-				}).catch(() => undefined);
-				if (!r) break; // offline or Access login needed: keep the rest
-				if (r.ok || r.status === 400 || r.status === 404) {
-					// sent, or can never succeed — drop it unless a newer mark replaced it meanwhile
-					const cur = await get<Mark>(key(m), queue);
-					if (cur && cur.amount === m.amount) await del(key(m), queue);
-				} else break;
-			}
-			for (const w of await pendingInbox()) {
-				const r = await fetch('/api/inbox', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ action: 'create', ...w })
-				}).catch(() => undefined);
-				if (!r) break;
-				if (r.ok || r.status === 400) await del(w.clientId, inboxQueue);
-				else break;
-			}
-			for (const n of await pendingNotes()) {
-				const r = await fetch('/api/note', {
-					method: 'PUT',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(n)
-				}).catch(() => undefined);
-				if (!r) break;
-				if (r.ok || r.status === 400) {
-					const cur = await get<NoteEdit>(n.practiceId, notesQueue);
-					if (cur && cur.updatedAt === n.updatedAt) await del(n.practiceId, notesQueue);
-				} else break;
-			}
-			for (const n of await pendingDayNotes()) {
-				const k = `${n.practiceId}|${n.date}`;
-				const r = await fetch('/api/day-note', {
-					method: 'PUT',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify(n)
-				}).catch(() => undefined);
-				if (!r) break;
-				if (r.ok || r.status === 400) {
-					const cur = await get<DayNoteEdit>(k, dayNotesQueue);
-					if (cur && cur.updatedAt === n.updatedAt) await del(k, dayNotesQueue);
-				} else break;
-			}
+			do {
+				again = false;
+				for (const m of await pending()) {
+					const r = await fetch('/api/entries', {
+						method: 'PUT',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(m)
+					}).catch(() => undefined);
+					if (!r) break; // offline or Access login needed: keep the rest
+					if (r.ok || r.status === 400 || r.status === 404) {
+						// sent, or can never succeed — drop it unless a newer mark replaced it meanwhile
+						const cur = await get<Mark>(key(m), queue);
+						if (cur && cur.amount === m.amount) await del(key(m), queue);
+					} else break;
+				}
+				for (const w of await pendingInbox()) {
+					const r = await fetch('/api/inbox', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({ action: 'create', ...w })
+					}).catch(() => undefined);
+					if (!r) break;
+					if (r.ok || r.status === 400) await del(w.clientId, inboxQueue);
+					else break;
+				}
+				for (const n of await pendingNotes()) {
+					const r = await fetch('/api/note', {
+						method: 'PUT',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(n)
+					}).catch(() => undefined);
+					if (!r) break;
+					if (r.ok || r.status === 400) {
+						const cur = await get<NoteEdit>(n.practiceId, notesQueue);
+						if (cur && cur.updatedAt === n.updatedAt) await del(n.practiceId, notesQueue);
+					} else break;
+				}
+				for (const n of await pendingDayNotes()) {
+					const k = `${n.practiceId}|${n.date}`;
+					const r = await fetch('/api/day-note', {
+						method: 'PUT',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify(n)
+					}).catch(() => undefined);
+					if (!r) break;
+					if (r.ok || r.status === 400) {
+						const cur = await get<DayNoteEdit>(k, dayNotesQueue);
+						if (cur && cur.updatedAt === n.updatedAt) await del(k, dayNotesQueue);
+					} else break;
+				}
+			} while (again);
 		} finally {
 			flushing = undefined;
 		}
