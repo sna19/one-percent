@@ -52,5 +52,6 @@ export const ICON_NAMES = [
 	'trash',
 	'week-range',
 	'stats',
-	'skin'
+	'skin',
+	'tags'
 ] as const;

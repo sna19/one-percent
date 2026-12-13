@@ -38,6 +38,7 @@
 	import CalendarRange from '@lucide/svelte/icons/calendar-range';
 	import ChartLine from '@lucide/svelte/icons/chart-line';
 	import Sprout from '@lucide/svelte/icons/sprout';
+	import Tags from '@lucide/svelte/icons/tags';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -76,6 +77,7 @@
 		'heart-pulse': HeartPulse,
 		camera: Camera,
 		sparkles: Sparkles,
+		tags: Tags,
 		candy: Candy,
 		trophy: Trophy,
 		x: X,

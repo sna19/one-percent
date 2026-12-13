@@ -34,6 +34,7 @@ import { bodyWeights, customFoods, foodFavorites, foodLog, foodProfile } from '.
 import { InputError } from '../settings.js';
 import { catalogFood, everyday, norm, searchCatalog } from './catalog.js';
 import { adviceOf, type AdviceInput } from './advice.js';
+import { linesReader } from './lines.js';
 
 const nutrientsOf = (r: Record<string, unknown>): Nutrients => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (r[k] as number | null) ?? null])) as Nutrients;
 
@@ -55,13 +56,16 @@ const customView = (r: CustomRow): FoodView => {
 	};
 };
 
-export function foodOf(db: Db, ref: string): FoodView | null {
+/** a food as the screens see it; `lines` — a reader of the red lines, when a list has one */
+export function foodOf(db: Db, ref: string, lines = linesReader(db)): FoodView | null {
 	if (ref.startsWith('custom:')) {
 		const r = db.select().from(customFoods).where(eq(customFoods.id, Number(ref.slice(7)))).get();
-		return r ? customView(r) : null;
+		return r ? { ...customView(r), lines: lines(ref) } : null;
 	}
 	const f = catalogFood(ref);
-	return f ? { ref: f.ref, name: f.name, sub: f.sub, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.source, kind: f.kind, tags: tagsOf(f.per100, f.kind) } : null;
+	return f
+		? { ref: f.ref, name: f.name, sub: f.sub, group: f.group, unit: 'g', per100: f.per100, portions: f.portions, source: f.source, kind: f.kind, tags: tagsOf(f.per100, f.kind), lines: lines(ref) }
+		: null;
 }
 
 /** an entry's marks: by its own nutrients (a snapshot), the kind of its food (a drink, a vegetable) if still known */
@@ -86,14 +90,25 @@ export function searchFoods(db: Db, q: string): FoodView[] {
 			return words.every((w) => hay.includes(w));
 		})
 		.map(customView);
-	return [...own, ...searchCatalog(q, 40).map((f) => foodOf(db, f.ref)!)];
+	const lines = linesReader(db);
+	return [...own.map((f) => ({ ...f, lines: lines(f.ref) })), ...searchCatalog(q, 40).map((f) => foodOf(db, f.ref, lines)!)];
 }
 
 /** the everyday foods with Russian names, in the catalog's order of groups: what the picker shows before a word is typed */
-export const everydayFoods = (db: Db): FoodView[] => everyday().map((f) => foodOf(db, f.ref)!);
+export function everydayFoods(db: Db): FoodView[] {
+	const lines = linesReader(db);
+	return everyday().map((f) => foodOf(db, f.ref, lines)!);
+}
 
 export function customList(db: Db): FoodView[] {
-	return db.select().from(customFoods).where(isNull(customFoods.archivedAt)).orderBy(asc(customFoods.name)).all().map(customView);
+	const lines = linesReader(db);
+	return db
+		.select()
+		.from(customFoods)
+		.where(isNull(customFoods.archivedAt))
+		.orderBy(asc(customFoods.name))
+		.all()
+		.map((r) => ({ ...customView(r), lines: lines(`custom:${r.id}`) }));
 }
 
 // ── the profile ──────────────────────────────────────────────────────────────────────────────────
@@ -229,13 +244,14 @@ export function copyMeal(db: Db, from: unknown, to: unknown, meal?: unknown): nu
 
 export function entriesOf(db: Db, date: DateStr): Entry[] {
 	const kinds = new Map<string, FoodKind>();
+	const lines = linesReader(db);
 	return db
 		.select()
 		.from(foodLog)
 		.where(eq(foodLog.date, date))
 		.orderBy(asc(foodLog.id))
 		.all()
-		.map(({ createdAt: _, ...e }) => ({ ...e, tags: entryTags(db, e, kinds) }));
+		.map(({ createdAt: _, ...e }) => ({ ...e, tags: entryTags(db, e, kinds), lines: lines(e.ref, e.name) }));
 }
 
 /** the foods eaten in the last 90 days, the most frequent first, each as it was eaten last */
@@ -255,10 +271,11 @@ export function recentFoods(db: Db, today: DateStr, limit = 30): Recent[] {
 		else m.set(key, { ref: e.ref, name: e.name, amount: e.amount, portion: e.portion, grams: e.grams, kcal: e.kcal, meal: e.meal, times: 1, tags: [], e });
 	}
 	const kinds = new Map<string, FoodKind>();
+	const lines = linesReader(db);
 	return [...m.values()]
 		.sort((a, b) => b.times - a.times)
 		.slice(0, limit)
-		.map(({ e, ...r }) => ({ ...r, tags: entryTags(db, e, kinds) }));
+		.map(({ e, ...r }) => ({ ...r, tags: entryTags(db, e, kinds), lines: lines(r.ref, r.name) }));
 }
 
 // ── the favourites (owner 10.12.2026: «пометить избранные продукты… они будут помечены звёздочкой и появляться первыми») ──
@@ -279,6 +296,7 @@ export function setFavorite(db: Db, ref: unknown, on: unknown) {
  */
 export function favoriteFoods(db: Db, today: DateStr): Recent[] {
 	const kinds = new Map<string, FoodKind>();
+	const lines = linesReader(db);
 	const out: Recent[] = [];
 	for (const ref of favoriteRefs(db)) {
 		const e = db.select().from(foodLog).where(eq(foodLog.ref, ref)).orderBy(desc(foodLog.date), desc(foodLog.id)).get();
@@ -288,14 +306,14 @@ export function favoriteFoods(db: Db, today: DateStr): Recent[] {
 			.where(and(eq(foodLog.ref, ref), gte(foodLog.date, addDays(today, -90))))
 			.get()!.n;
 		if (e) {
-			out.push({ ref, name: e.name, amount: e.amount, portion: e.portion, grams: e.grams, kcal: e.kcal, meal: e.meal, times, tags: entryTags(db, e, kinds) });
+			out.push({ ref, name: e.name, amount: e.amount, portion: e.portion, grams: e.grams, kcal: e.kcal, meal: e.meal, times, tags: entryTags(db, e, kinds), lines: lines(ref, e.name) });
 			continue;
 		}
-		const f = foodOf(db, ref);
+		const f = foodOf(db, ref, lines);
 		if (!f) continue;
 		const p = f.portions[0];
 		const grams = p?.grams ?? 100;
-		out.push({ ref, name: f.name, amount: p ? 1 : 100, portion: p?.label ?? '', grams: p ? grams : null, kcal: Math.round(((f.per100.kcal ?? 0) * grams) / 100), meal: 'snack', times: 0, tags: f.tags });
+		out.push({ ref, name: f.name, amount: p ? 1 : 100, portion: p?.label ?? '', grams: p ? grams : null, kcal: Math.round(((f.per100.kcal ?? 0) * grams) / 100), meal: 'snack', times: 0, tags: f.tags, lines: f.lines });
 	}
 	return out.map((r, i) => ({ r, i })).sort((a, b) => b.r.times - a.r.times || a.i - b.i).map((x) => x.r);
 }

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 
 const createdAt = () =>
 	text('created_at')
@@ -529,3 +529,18 @@ export const labResults = sqliteTable('lab_results', {
 	unit: text('unit').notNull(),
 	createdAt: createdAt()
 });
+
+/**
+ * Spec 014, step 2: the owner's hand on a food's tags (the red lines) — a tag added (on) or taken off (off) over the
+ * tags found by the food's name. A row only where the hand differs from the name.
+ */
+export const foodTags = sqliteTable(
+	'food_tags',
+	{
+		ref: text('ref').notNull(),
+		tag: text('tag').notNull(),
+		on: integer('on', { mode: 'boolean' }).notNull(),
+		createdAt: createdAt()
+	},
+	(t) => [primaryKey({ columns: [t.ref, t.tag] })]
+);

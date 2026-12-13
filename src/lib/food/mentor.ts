@@ -1,3 +1,4 @@
+import type { FoodTag } from '../redlines.js';
 import type { Aim } from '#lib/food.js';
 
 /**
@@ -233,6 +234,8 @@ export interface ShopRow {
 	star?: boolean;
 	/** mine: the days it was eaten */
 	days?: number;
+	/** the red lines (A–C) of a food he keeps by choice: ⛔ with the reason */
+	lines?: FoodTag[];
 }
 export interface ShopSwap {
 	name: string;
@@ -240,6 +243,8 @@ export interface ShopSwap {
 	why: string;
 	/** days it was eaten in the window */
 	days: number;
+	/** the red lines that sent it here */
+	lines?: FoodTag[];
 }
 export interface ShopGap {
 	text: string;

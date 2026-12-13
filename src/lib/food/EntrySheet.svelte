@@ -27,12 +27,17 @@
 	// svelte-ignore state_referenced_locally
 	let kcal = $state(String(entry.kcal));
 	let error = $state<string | null>(null);
+	// svelte-ignore state_referenced_locally
+	let lines = $state(entry.lines ?? []);
+	/** the food is still known: its tags can be changed */
+	let known = $state(false);
 
 	onMount(async () => {
 		if (entry.ref === 'quick') return;
 		const f: FoodView | null = await fetch(`/api/food/item?ref=${encodeURIComponent(entry.ref)}`)
 			.then((r) => (r.ok ? r.json() : null))
 			.catch(() => null);
+		known = !!f;
 		const list = f?.portions ?? [];
 		portions = [...own.filter((p) => !list.some((x) => x.label === p.label)), ...list];
 	});
@@ -52,7 +57,7 @@
 <Sheet title="Запись" {onclose}>
 	{#if per100 && entry.ref !== 'quick'}
 		{#if portions}
-			<AmountForm name={entry.name} {per100} {portions} tags={entry.tags} amount={entry.amount} portion={entry.portion} meal={entry.meal} submit="Сохранить" onsubmit={update} ondelete={del} />
+			<AmountForm name={entry.name} {per100} {portions} tags={entry.tags} {lines} ref={known ? entry.ref : null} onlines={(l) => (lines = l)} amount={entry.amount} portion={entry.portion} meal={entry.meal} submit="Сохранить" onsubmit={update} ondelete={del} />
 		{/if}
 	{:else}
 		<div class="quick">

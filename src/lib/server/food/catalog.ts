@@ -1,3 +1,4 @@
+import { norm } from '../../norm.js';
 import { empty, NUTRIENT_KEYS, ruPortion, type FoodKind, type Nutrients, type Portion } from '../../food.js';
 
 // read as text and parsed once: a 1.5 MB JSON typed by TypeScript would slow every check down
@@ -37,20 +38,7 @@ export interface CatalogFood {
 	words: string;
 }
 
-/**
- * Words to compare: lower case, ё as е; Hebrew without niqqud and geresh (צ׳יפס = צ'יפס = ציפס) and with the final
- * letters as the ordinary ones, so a word typed halfway still matches.
- */
-const FINAL: Record<string, string> = { ך: 'כ', ם: 'מ', ן: 'נ', ף: 'פ', ץ: 'צ' };
-export const norm = (s: string) =>
-	s
-		.toLowerCase()
-		.replace(/[\u0591-\u05C7]/g, '')
-		.replace(/ё/g, 'е')
-		.replace(/[ךםןףץ]/g, (c) => FINAL[c])
-		.replace(/['"`’׳״]/g, '')
-		.replace(/[^\p{L}\p{N}%]+/gu, ' ')
-		.trim();
+export { norm };
 
 /** the everyday groups: vegetables and fruit, drinks */
 const kindOfGroup = (g: string): FoodKind => (g === 'Овощи' || g === 'Фрукты и ягоды' ? 'produce' : g === 'Напитки' ? 'drink' : null);

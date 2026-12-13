@@ -7,6 +7,8 @@
 	import Share from '@lucide/svelte/icons/share';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import { isoRuns } from '#lib/food.js';
+	import { appNum } from '#lib/appSettings.svelte.js';
+	import { LINE, reasonOf, STOP, type FoodTag } from '#lib/redlines.js';
 	import { SHOP, type ShopPlan } from './mentor.js';
 	import type { DateStr } from '#lib/dates.js';
 
@@ -46,6 +48,8 @@
 	}
 	const avoid = SHOP.find((s) => s.avoid)?.items ?? [];
 	const KIND = { mine: 'ваше', need: 'добавить', base: 'врач' } as const;
+	/** ⛔ and the reason, written out: in a list there is nothing to tap for it */
+	const lineText = (lines: FoodTag[] | undefined) => (lines ?? []).map((t) => `${STOP} ${reasonOf(LINE[t]!, appNum)}`).join(' ');
 
 	/** the list as text: what is not yet ticked, by section, with the Hebrew for the shelf */
 	function asText(p: ShopPlan): string {
@@ -75,7 +79,7 @@
 	}
 </script>
 
-{#snippet item(key: string, name: string, he: string | null, why: string, star?: boolean)}
+{#snippet item(key: string, name: string, he: string | null, why: string, star?: boolean, lines?: FoodTag[])}
 	{@const on = got.includes(key)}
 	<li>
 		<button class="row" class:on onclick={() => tick(key)} aria-pressed={on}>
@@ -84,6 +88,7 @@
 				<b>{#if star}<Star size={13} class="star" aria-label="избранное" />{' '}{/if}{name}</b>
 				{#if he}<bdi class="he">{he}</bdi>{/if}
 				<small>{isoRuns(why)}</small>
+				{#if lines?.length}<small class="line">{lineText(lines)}</small>{/if}
 			</span>
 		</button>
 	</li>
@@ -110,14 +115,14 @@
 		<h4>{s.title} <bdi class="he">{s.he}</bdi></h4>
 		<ul>
 			{#each s.rows as r (r.key)}
-				{@render item(r.key, r.name, r.he, r.why ? `${KIND[r.kind]} · ${r.why}` : KIND[r.kind], r.star)}
+				{@render item(r.key, r.name, r.he, r.why ? `${KIND[r.kind]} · ${r.why}` : KIND[r.kind], r.star, r.lines)}
 			{/each}
 		</ul>
 	{/each}
 
 	{#if plan.swaps.length}
 		<h4>Заменить</h4>
-		<p class="lead">Вы это едите, а врач советует другое. Отметьте, если купили замену.</p>
+		<p class="lead">Вы это едите, а врач советует другое или это красная линия {STOP}. Отметьте, если купили замену.</p>
 		<ul>
 			{#each plan.swaps as w (w.name)}
 				{@const key = `s:${w.name}`}
@@ -128,6 +133,7 @@
 						<span class="txt">
 							<span class="sw"><s>{w.name}</s> <ArrowRight size={13} /> <b>{w.to}</b></span>
 							<small>{isoRuns(w.why)} · ели {w.days} дн.</small>
+							{#if w.lines?.length}<small class="line">{lineText(w.lines)}</small>{/if}
 						</span>
 					</button>
 				</li>
@@ -220,6 +226,9 @@
 	small {
 		font-size: 12px;
 		color: var(--muted);
+	}
+	small.line {
+		color: var(--text);
 	}
 	.gaps {
 		margin: 6px 0 0;

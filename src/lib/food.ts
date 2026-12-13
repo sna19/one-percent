@@ -1,3 +1,4 @@
+import type { FoodTag } from './redlines.js';
 import { addDays, diffDays, type DateStr } from './dates.js';
 
 /**
@@ -315,6 +316,8 @@ export interface FoodView {
 	source: 'everyday' | 'moh' | 'off' | 'usda' | 'custom';
 	kind: FoodKind;
 	tags: Tag[];
+	/** the red lines it shows (Spec 014): by its name, the owner's hand and the health profile */
+	lines?: FoodTag[];
 }
 
 export interface Entry extends Nutrients {
@@ -329,6 +332,7 @@ export interface Entry extends Nutrients {
 	kcal: number;
 	/** the food's marks, by the entry's own nutrients (filled when the day is read) */
 	tags?: Tag[];
+	lines?: FoodTag[];
 }
 
 /** a food eaten before: one tap adds it again as it was last time */
@@ -342,6 +346,7 @@ export interface Recent {
 	meal: Meal;
 	times: number;
 	tags: Tag[];
+	lines?: FoodTag[];
 }
 
 export interface Body {

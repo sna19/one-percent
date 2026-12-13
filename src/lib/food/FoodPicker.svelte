@@ -22,6 +22,8 @@
 	import FoodTags from './FoodTags.svelte';
 	import MealPicker from './MealPicker.svelte';
 	import FoodSwap from './FoodSwap.svelte';
+	import RedLines from './RedLines.svelte';
+	import type { FoodTag } from '#lib/redlines.js';
 	import { amountText, fmt, iso, MEALS, type Meal, type QuickFood, type Recent, type Tag } from '#lib/food.js';
 	import type { DateStr } from '#lib/dates.js';
 
@@ -72,6 +74,8 @@
 	let all = $state<FoodView[]>(everydayCache ?? []);
 	let chosen = $state<{ food: FoodView; amount?: number; portion?: string } | null>(null);
 	let added = $state<string | null>(null);
+	/** the red lines of what was just written: ⛔ and the reason right after the tap */
+	let addedLines = $state<FoodTag[]>([]);
 	/** the last one-tap write, while it can be taken back, and what to offer instead of it */
 	let last = $state<{ id: number; ref: string; swap: Swap | null } | null>(null);
 	type Swap = 'sweet' | 'bp' | 'now';
@@ -136,22 +140,23 @@
 	async function addRecent(r: Recent) {
 		const x = await post({ action: 'add', meal, ref: r.ref, amount: r.amount, portion: r.portion });
 		error = x.error;
-		if (!error) wrote(`${r.name} · ${fmt(r.kcal)} ккал`, x.id, r.ref, swapOf(r.tags, meal, null));
+		if (!error) wrote(`${r.name} · ${fmt(r.kcal)} ккал`, x.id, r.ref, swapOf(r.tags, meal, null), r.lines);
 	}
 	async function addFood(f: FoodView) {
 		const p = f.portions[0];
 		const x = await post({ action: 'add', meal, ref: f.ref, amount: p ? 1 : 100, portion: p?.label ?? '' });
 		error = x.error;
-		if (!error) wrote(`${f.name} · ${fmt(((f.per100.kcal ?? 0) * (p?.grams ?? 100)) / 100)} ккал`, x.id, f.ref, swapOf(f.tags, meal, naOf(f)));
+		if (!error) wrote(`${f.name} · ${fmt(((f.per100.kcal ?? 0) * (p?.grams ?? 100)) / 100)} ккал`, x.id, f.ref, swapOf(f.tags, meal, naOf(f)), f.lines);
 	}
-	function wrote(text: string, id: number | undefined, ref: string, swap: Swap | null) {
+	function wrote(text: string, id: number | undefined, ref: string, swap: Swap | null, lines: FoodTag[] = []) {
 		added = text;
+		addedLines = lines;
 		last = id ? { id, ref, swap } : null;
 	}
 	async function undo() {
 		if (!last) return;
 		error = (await post({ action: 'delete', id: last.id })).error;
-		if (!error) (added = null), (last = null);
+		if (!error) (added = null), (last = null), (addedLines = []);
 	}
 	async function open(ref: string, amount?: number, portion?: string, fresh = false) {
 		const local = fresh ? undefined : [...custom, ...(found ?? []), ...all].find((f) => f.ref === ref);
@@ -174,7 +179,7 @@
 		<button class="pick" onclick={() => open(r.ref, r.amount, r.portion)}>
 			<span class="fn" dir="auto">{r.name}</span>
 			<small>{amountText(r.amount, r.portion, r.grams)} · {fmt(r.kcal)} ккал</small>
-			<FoodTags tags={r.tags} limit={3} />
+			<span class="marks"><FoodTags tags={r.tags} limit={3} /><RedLines lines={r.lines ?? []} compact /></span>
 		</button>
 		{@render starBtn(r.ref, r.name)}
 		<button class="add" onclick={() => addRecent(r)} aria-label="Добавить как в прошлый раз: {r.name}" title="Как в прошлый раз"><Plus size={20} /></button>
@@ -186,7 +191,7 @@
 		<button class="pick" onclick={() => open(f.ref)}>
 			<span class="fn" dir="auto">{f.name}</span>
 			<small>{hint(f)}{#if f.sub}{' · '}<bdi>{f.sub}</bdi>{/if}</small>
-			<FoodTags tags={f.tags} limit={3} />
+			<span class="marks"><FoodTags tags={f.tags} limit={3} /><RedLines lines={f.lines ?? []} compact /></span>
 		</button>
 		{@render starBtn(f.ref, f.name)}
 		{#if f.source === 'custom'}
@@ -205,6 +210,9 @@
 			per100={chosen.food.per100}
 			portions={chosen.food.portions}
 			tags={chosen.food.tags}
+			lines={chosen.food.lines ?? []}
+			ref={chosen.food.ref}
+			onlines={(l) => chosen && (chosen.food = { ...chosen.food, lines: l })}
 			amount={chosen.amount}
 			portion={chosen.portion}
 			{meal}
@@ -213,6 +221,7 @@
 				const e = (await post({ action: 'add', ref: chosen!.food.ref, ...x })).error;
 				if (!e) {
 					added = chosen!.food.name;
+					addedLines = chosen!.food.lines ?? [];
 					last = null;
 					meal = x.meal;
 					back();
@@ -229,6 +238,7 @@
 				const e = (await post({ action: 'quick', ...x })).error;
 				if (!e) {
 					added = `${x.name || 'Быстрая запись'} · ${fmt(x.kcal)} ккал`;
+					addedLines = [];
 					last = null;
 					meal = x.meal;
 					back();
@@ -277,6 +287,7 @@
 					<Check size={16} /><span>Записано: {added}</span>
 					{#if last}<button class="undo" onclick={undo}>Отменить</button>{/if}
 				</p>
+				{#if addedLines.length}<RedLines lines={addedLines} />{/if}
 			{/if}
 			{#if error}<p class="err" role="alert">{error}</p>{/if}
 			{#if last?.swap}<FoodSwap food={last} goal={last.swap} {meal} {date} {today} {post} />{/if}
@@ -400,6 +411,12 @@
 		border-bottom-color: var(--text);
 		color: var(--text);
 		font-weight: 700;
+	}
+	.marks {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
 	}
 	.added {
 		display: flex;

@@ -14,6 +14,7 @@
 	import EntrySheet from '#lib/food/EntrySheet.svelte';
 	import QuickAdd from '#lib/food/QuickAdd.svelte';
 	import FoodTags from '#lib/food/FoodTags.svelte';
+	import RedLines from '#lib/food/RedLines.svelte';
 	import AdviceCard from '#lib/food/AdviceCard.svelte';
 	import AdviceSheet from '#lib/food/AdviceSheet.svelte';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
@@ -280,7 +281,7 @@
 								<button class="erow" onclick={() => (editing = e)}>
 									<span class="en" dir="auto">{e.name}</span>
 									<span class="ek num">{fmt(e.kcal)}</span>
-									<small class="num">{[e.ref === 'quick' ? 'без продукта' : amountText(e.amount, e.portion, e.grams), saltText(e.na)].filter(Boolean).join(' · ')}{#if e.tags?.length}{' '}<FoodTags tags={e.tags} limit={2} />{/if}</small>
+									<small class="num">{[e.ref === 'quick' ? 'без продукта' : amountText(e.amount, e.portion, e.grams), saltText(e.na)].filter(Boolean).join(' · ')}{#if e.tags?.length}{' '}<FoodTags tags={e.tags} limit={2} />{/if}{#if e.lines?.length}{' '}<RedLines lines={e.lines} compact />{/if}</small>
 								</button>
 							</li>
 						{/each}

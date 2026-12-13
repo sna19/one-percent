@@ -7,6 +7,8 @@ import { foodLog } from '../schema.js';
 import { catalogFood } from './catalog.js';
 import { FISH, ideaFoods, NITRATE } from './advice.js';
 import { bodyOf, favoriteRefs, foodOf } from './diary.js';
+import { flagsOf, linesReader } from './lines.js';
+import { LINE, linesOf, tagsByName, type FoodTag } from '../../redlines.js';
 
 /**
  * «Купить», made of his own food (owner 11.12.2026: «из того, что я кушаю, собери мне более полезный и полный список
@@ -116,6 +118,9 @@ export function shopPlan(db: Db, today: DateStr): ShopPlan {
 		byRef.set(r.ref, x);
 	}
 	const stars = new Set(favoriteRefs(db));
+	// the red lines (Spec 014): A–C remind in the list; D is a limit, not a reason to buy less
+	const lineReader = linesReader(db);
+	const warn = (ref: string): FoodTag[] => lineReader(ref).filter((t) => LINE[t]!.group !== 'D');
 	for (const ref of stars) if (!byRef.has(ref)) byRef.set(ref, { name: foodOf(db, ref)?.name ?? ref, days: new Set() });
 	const out: ShopRow[] = [];
 	const swaps: ShopSwap[] = [];
@@ -126,12 +131,31 @@ export function shopPlan(db: Db, today: DateStr): ShopPlan {
 		if (!f) continue;
 		const sw = swapOf(f.name);
 		const red = f.tags.find((t) => t === 'salty' || t === 'sweet' || t === 'fatty');
-		if (sw || red) {
-			swaps.push({ name: f.name, to: sw?.to ?? RED_TO[red!].to, why: sw?.why ?? RED_TO[red!].why, days: x.days.size });
+		const lines = warn(ref);
+		// a starred food is his own choice: it stays in the basket, with ⛔ and the reason beside it
+		if (!star && (sw || red || lines.length)) {
+			const l = lines.length ? LINE[lines[0]]! : null;
+			swaps.push({
+				name: f.name,
+				to: sw?.to ?? l?.instead ?? RED_TO[red!].to,
+				why: sw?.why ?? (l ? l.title.toLowerCase() : RED_TO[red!].why),
+				days: x.days.size,
+				...(lines.length ? { lines } : {})
+			});
 			continue;
 		}
 		const he = catalogFood(ref)?.he ?? null;
-		out.push({ key: `m:${ref}`, name: f.name, he: he && he !== f.name ? he : null, shelf: shelfOf(f), kind: 'mine', why: x.days.size ? `ели ${x.days.size} дн. из ${SHOP_DAYS}` : 'избранное', star, days: x.days.size });
+		out.push({
+			key: `m:${ref}`,
+			name: f.name,
+			he: he && he !== f.name ? he : null,
+			shelf: shelfOf(f),
+			kind: 'mine',
+			why: x.days.size ? `ели ${x.days.size} дн. из ${SHOP_DAYS}` : 'избранное',
+			star,
+			days: x.days.size,
+			...(lines.length ? { lines } : {})
+		});
 	}
 
 	// ── need: what the last two weeks lacked, on the days written ──
@@ -151,7 +175,7 @@ export function shopPlan(db: Db, today: DateStr): ShopPlan {
 			['ca', 'кальций', daily('ca')!],
 			['vc', 'витамин C', daily('vc')!]
 		];
-		const ideas = ideaFoods((ref) => foodOf(db, ref)).filter((c) => !c.tags.some((x) => x === 'salty' || x === 'sweet' || x === 'fatty'));
+		const ideas = ideaFoods((ref) => foodOf(db, ref, lineReader)).filter((c) => !c.tags.some((x) => x === 'salty' || x === 'sweet' || x === 'fatty') && !warn(c.ref).length);
 		const have = new Set(out.map((r) => r.key.slice(2)));
 		const take = (why: string, score: (c: (typeof ideas)[number]) => number, n = 1) => {
 			for (const c of ideas
@@ -195,9 +219,12 @@ export function shopPlan(db: Db, today: DateStr): ShopPlan {
 
 	// ── the picture: the doctor's list fills what history and need do not have ──
 	const named = [...out, ...need].flatMap((r) => stem(r.name));
+	const flags = flagsOf(db);
 	const base: ShopRow[] = SHOP.filter((s) => !s.avoid)
 		.flatMap((s) => s.items)
 		.filter((i) => !stem(i.name).some((w) => named.includes(w)))
+		// the list itself never adds a food of the red lines (A–C)
+		.filter((i) => !linesOf(tagsByName(`${i.name} ${i.he}`), flags).some((t) => LINE[t]!.group !== 'D'))
 		.map((i) => ({ key: `b:${i.name}`, name: i.name, he: i.he, shelf: i.shelf ?? 'other', kind: 'base' as const, why: i.why ?? '' }));
 
 	const order = { mine: 0, need: 1, base: 2 };

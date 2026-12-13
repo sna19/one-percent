@@ -2,6 +2,8 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import MealPicker from './MealPicker.svelte';
 	import FoodTags from './FoodTags.svelte';
+	import RedLines from './RedLines.svelte';
+	import type { FoodTag } from '#lib/redlines.js';
 	import { fmt, saltG, scale, type Meal, type Nutrients, type Portion, type Tag } from '#lib/food.js';
 
 	/**
@@ -23,8 +25,12 @@
 		ondelete?: () => Promise<string | null>;
 		/** the food's marks: rich in, too much of */
 		tags?: Tag[];
+		/** the red lines (Spec 014): ⛔ with the reason; with `ref` the owner can change the food's tags */
+		lines?: FoodTag[];
+		ref?: string | null;
+		onlines?: (lines: FoodTag[]) => void;
 	}
-	let { name, sub = null, unit = 'g', per100, portions, amount: a0, portion: p0, meal: m0, submit, onsubmit, ondelete, tags = [] }: Props = $props();
+	let { name, sub = null, unit = 'g', per100, portions, amount: a0, portion: p0, meal: m0, submit, onsubmit, ondelete, tags = [], lines = [], ref = null, onlines }: Props = $props();
 
 	// a portion is the usual start: «1 шт» is one tap; grams when the food has no portions
 	// svelte-ignore state_referenced_locally
@@ -103,6 +109,9 @@
 	</div>
 	{#if tags.length}
 		<div class="marks"><FoodTags {tags} {per100} {unit} /><small class="muted">на 100 {u}</small></div>
+	{/if}
+	{#if lines.length || (ref && ref !== 'quick')}
+		<RedLines {lines} ref={ref && ref !== 'quick' ? ref : null} onchange={onlines} />
 	{/if}
 
 	<MealPicker bind:value={meal} />
