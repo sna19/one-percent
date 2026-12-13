@@ -28,6 +28,7 @@ import {
 	type Recent,
 	type TrendPoint
 } from '../../food.js';
+import { setting } from '../appSettings.js';
 import type { Db } from '../db.js';
 import { bodyWeights, customFoods, foodFavorites, foodLog, foodProfile } from '../schema.js';
 import { InputError } from '../settings.js';
@@ -415,7 +416,10 @@ export function bodyOf(db: Db, date: DateStr, today: DateStr): Body & { points: 
 	const tdeeData = tdeeFromData(intakeByDay(db, addDays(today, -60)), points, today);
 	return {
 		profile,
-		targets: targetsOf(profile, trendKg ?? points.at(-1)?.kg ?? null, Number(today.slice(0, 4)), tdeeData?.tdee ?? null),
+		targets: targetsOf(profile, trendKg ?? points.at(-1)?.kg ?? null, Number(today.slice(0, 4)), tdeeData?.tdee ?? null, {
+			fib: setting(db, 'food.fiber'),
+			k: setting(db, 'food.potassium')
+		}),
 		trendKg,
 		dayKg: points.find((p) => p.date === date)?.kg ?? null,
 		weeklyKg: weeklyRate(points, today),

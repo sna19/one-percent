@@ -21,6 +21,7 @@
 	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
 	import DaySummary from '#lib/food/DaySummary.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
+	import { appNum } from '#lib/appSettings.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
 	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, sum, type AdviceGoal, type AdviceView, type DayData, type Entry, type Meal } from '#lib/food.js';
@@ -118,7 +119,7 @@
 	const R = 52;
 	const C = 2 * Math.PI * R;
 	const ring = $derived(t?.kcal ? Math.min(1, eaten / t.kcal) : 0);
-	const dailyOf = (k: (typeof NUTRIENTS)[number]['key'], d: number | null) => (k === 'na' ? (t?.na ?? d) : k === 'k' ? (t?.k ?? d) : k === 'fib' ? (t?.fib ?? d) : k === 'p' ? (t?.p ?? d) : k === 'f' ? (t?.f ?? d) : k === 'c' ? (t?.c ?? d) : k === 'kcal' ? (t?.kcal ?? d) : d);
+	const dailyOf = (k: (typeof NUTRIENTS)[number]['key'], d: number | null) => (k === 'sat' ? appNum('food.sat_fat') : k === 'sug' ? appNum('food.sugar') : k === 'na' ? (t?.na ?? d) : k === 'k' ? (t?.k ?? d) : k === 'fib' ? (t?.fib ?? d) : k === 'p' ? (t?.p ?? d) : k === 'f' ? (t?.f ?? d) : k === 'c' ? (t?.c ?? d) : k === 'kcal' ? (t?.kcal ?? d) : d);
 
 	async function copyYesterday(meal?: Meal) {
 		const r = await post({ action: 'copy', from: addDays(day, -1), meal });

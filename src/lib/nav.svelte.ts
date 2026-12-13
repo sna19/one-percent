@@ -7,6 +7,7 @@ import Target from '@lucide/svelte/icons/target';
 import LinkIcon from '@lucide/svelte/icons/link';
 import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 import Utensils from '@lucide/svelte/icons/utensils';
+import Salad from '@lucide/svelte/icons/salad';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import type { DateStr } from './dates.js';
 
@@ -16,7 +17,7 @@ import type { DateStr } from './dates.js';
  * a second tap on the active tab goes to its root. The memory lives in this module: it survives moving
  * between screens, not a reload — a cold start opens on «Сегодня» as before (Spec 004).
  */
-export type Tab = 'inbox' | 'today' | 'deeds' | 'week' | 'goals' | 'links' | 'pressure' | 'food' | 'settings';
+export type Tab = 'inbox' | 'today' | 'deeds' | 'week' | 'goals' | 'links' | 'pressure' | 'food' | 'program' | 'settings';
 
 export const ROOT: Record<Tab, string> = {
 	inbox: '/?tab=inbox',
@@ -27,6 +28,7 @@ export const ROOT: Record<Tab, string> = {
 	links: '/links',
 	pressure: '/pressure',
 	food: '/food',
+	program: '/program',
 	settings: '/settings'
 };
 const isTab = (t: string | null): t is Tab => !!t && t in ROOT;
@@ -51,6 +53,8 @@ export const NAV_ITEMS: NavItem[] = [
 	{ tab: 'pressure', label: 'Давление', icon: HeartPulse },
 	// owner 9.12.2026: «добавь кнопку и там делай все что связано с трекером калорий»
 	{ tab: 'food', label: 'Питание', icon: Utensils },
+	// Spec 014, owner 13.12.2026: «будет новая иконка в 1%, но интегрирована с калориями и весом»
+	{ tab: 'program', label: 'Программа', icon: Salad },
 	{ tab: 'settings', label: 'Настройки', icon: SettingsIcon }
 ];
 /**
@@ -68,6 +72,7 @@ export function tabOf(url: Loc, current: Tab): Tab {
 	if (url.pathname === '/links') return 'links';
 	if (url.pathname === '/pressure') return 'pressure';
 	if (url.pathname === '/food') return 'food';
+	if (url.pathname === '/program') return 'program';
 	if (url.pathname === '/') {
 		const t = url.searchParams.get('tab');
 		// #27: «Все практики» left the tab bar — it belongs to the tab it was opened from

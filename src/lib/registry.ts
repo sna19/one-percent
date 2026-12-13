@@ -6,14 +6,15 @@
  * Values are kept in `app_settings` (key → value); a key without a row has its default.
  */
 
-export type Group = 'general' | 'inbox' | 'today' | 'week' | 'goals';
+export type Group = 'general' | 'inbox' | 'today' | 'week' | 'goals' | 'food';
 
 export const GROUPS: { key: Group; title: string }[] = [
 	{ key: 'general', title: 'Общее' },
 	{ key: 'inbox', title: 'Входящие' },
 	{ key: 'today', title: 'Сегодня' },
 	{ key: 'week', title: 'Неделя и итоги' },
-	{ key: 'goals', title: 'Цели' }
+	{ key: 'goals', title: 'Цели' },
+	{ key: 'food', title: 'Питание и программа' }
 ];
 
 interface Base {
@@ -29,6 +30,8 @@ export interface IntSetting extends Base {
 	min: number;
 	max: number;
 	unit?: string;
+	/** − / + move by this much (default 1) */
+	step?: number;
 	/** null is allowed («без лимита») */
 	nullable?: boolean;
 }
@@ -189,6 +192,69 @@ export const SETTINGS: Setting[] = [
 		max: 5,
 		help:
 			'Сколько целей можно отметить ★ на неделю. Лимит — защита от главной проблемы: новые цели вытесняют фундаментальные. Больше фокусов — меньше фокуса. Если уменьшить ниже числа ★ этой недели, приложение спросит, какие снять.'
+	},
+	// Spec 014 «Программа питания», step 1. Calories, protein and the sodium target stay in «Вес и цели» (one source).
+	{
+		key: 'food.fiber',
+		group: 'food',
+		type: 'int',
+		title: 'Клетчатка в день',
+		default: 35,
+		min: 20,
+		max: 50,
+		unit: 'г',
+		help:
+			'Цель по клетчатке в «Питании» и «Программе». Клетчатка снижает холестерин ЛПНП и сахар и даёт сытость; меньше 30 г — уже мало. Её дают бобовые, овощи, цельные крупы, ягоды и орехи.'
+	},
+	{
+		key: 'food.potassium',
+		group: 'food',
+		type: 'int',
+		title: 'Калий из еды',
+		default: 3500,
+		min: 2500,
+		max: 4700,
+		step: 100,
+		unit: 'мг',
+		help:
+			'Цель по калию за день (ВОЗ — не меньше 3500 мг). Калий помогает давлению. Только из еды — овощи, фрукты, бобовые, йогурт; добавки и соль с калием — только с врачом, особенно с лекарствами, которые задерживают калий.'
+	},
+	{
+		key: 'food.sodium_limit',
+		group: 'food',
+		type: 'int',
+		title: 'Натрий: предел дня',
+		default: 2300,
+		min: 1500,
+		max: 3000,
+		step: 100,
+		unit: 'мг',
+		help:
+			'Цель по натрию задаётся в «Вес и цели», а это верхний предел: день выше него считается солёным. 2300 мг натрия — около 6 г соли. Меньше соли — ниже давление, эффект виден за 2–4 недели.'
+	},
+	{
+		key: 'food.sat_fat',
+		group: 'food',
+		type: 'int',
+		title: 'Насыщенные жиры',
+		default: 15,
+		min: 10,
+		max: 22,
+		unit: 'г',
+		help:
+			'Предел за день. Насыщенные жиры поднимают ЛПНП; цель — меньше 7% калорий (при 2000 ккал около 15 г). Их много в жирных сырах, сливочном масле, колбасах, выпечке.'
+	},
+	{
+		key: 'food.sugar',
+		group: 'food',
+		type: 'int',
+		title: 'Сахара в день',
+		default: 50,
+		min: 20,
+		max: 80,
+		unit: 'г',
+		help:
+			'Предел по всем сахарам. База продуктов не отделяет добавленный сахар от сахара фруктов и молока, поэтому считается всё: 50 г — это примерно 25 г добавленного (цель для триглицеридов и печени) плюс два фрукта и молочное.'
 	}
 ];
 

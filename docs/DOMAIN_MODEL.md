@@ -20,6 +20,11 @@
 | Чеклист | ChecklistTemplate / ChecklistItem |
 | Ретро | Review |
 | Входящие (запись) | InboxItem |
+| Программа питания | NutritionProgram (`/program`) |
+| Профиль здоровья | HealthProfile |
+| Анализ (значение) | LabResult |
+| Веха (веса) | milestone |
+| Норма и факт | norms vs fact (`normRows`) |
 
 ## Сущности
 
@@ -67,6 +72,10 @@ state: `planned | done | replaced`, replaced_activity_type?, note.
 **Step** (#28) — goal (обязательно), practice? (той же цели — «сначала …»), title, planned_date?, note (JSON редактора), sort_order, created_at, done_at. Нет минимума/нормы и повтора — одна галочка; на мин/норму практики и точки недели не влияет.
 
 **InboxItem** (Spec 008) — client_id (от устройства, для безопасного повтора офлайн-очереди), text (JSON редактора, как заметки), created_at, updated_at, status: `open | done | processed | deleted`, closed_at, target (куда разобрано — текст для «Истории»).
+
+**HealthProfile** (Spec 014/015, шаг 1) — одна строка: milestones (кг, JSON), med_flags и condition_flags (ключи из `src/lib/health.ts`: что включает напоминания у продуктов), next_lab_date. Личное: только в БД, вводится на экране «Профиль здоровья».
+
+**LabResult** (Spec 014/015) — date, code (каталог `LABS`), value, unit (единица каталога на момент записи). Показывается последнее значение и прошлое; ничего медицинского по ним не считается.
 
 **Settings** — wip_limit, incubation_days, success_day_rule, week_start (воскресенье).
 

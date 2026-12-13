@@ -157,10 +157,10 @@ export function bmrOf(p: Pick<Profile, 'sex' | 'birthYear' | 'heightCm'>, kg: nu
 
 /**
  * The day's targets: the spend less the pace's deficit (0.5 kg a week ≈ 550 kcal), never under 1500 (men) / 1200
- * (women) without a doctor; protein by the goal weight; fat 30% of the calories, carbs the rest; fiber 30 g;
- * sodium by the profile, potassium 3.5 g (WHO).
+ * (women) without a doctor; protein by the goal weight; fat 30% of the calories, carbs the rest; sodium by the profile;
+ * fibre and potassium from the registry (`food.fiber`, `food.potassium`, Spec 014), else 30 g and 3.5 g (WHO).
  */
-export function targetsOf(p: Profile, kg: number | null, year: number, tdeeOwn: number | null = null): Targets {
+export function targetsOf(p: Profile, kg: number | null, year: number, tdeeOwn: number | null = null, norms: { fib?: number; k?: number } = {}): Targets {
 	const bmr = bmrOf(p, kg, year);
 	const tdee = tdeeOwn ?? (bmr === null ? null : Math.round(bmr * p.activity));
 	const floor = p.sex === 'f' ? 1200 : 1500;
@@ -178,7 +178,7 @@ export function targetsOf(p: Profile, kg: number | null, year: number, tdeeOwn: 
 	const protein = ref ? Math.round(ref * p.proteinPerKg) : null;
 	const fat = kcal ? Math.round((kcal * 0.3) / 9) : null;
 	const carbs = kcal && protein !== null && fat !== null ? Math.max(Math.round((kcal - protein * 4 - fat * 9) / 4), 0) : null;
-	return { bmr, tdee, kcal, p: protein, f: fat, c: carbs, fib: p.sex === 'f' ? 25 : 30, na: p.sodiumMg, k: 3500, source, floored };
+	return { bmr, tdee, kcal, p: protein, f: fat, c: carbs, fib: norms.fib ?? (p.sex === 'f' ? 25 : 30), na: p.sodiumMg, k: norms.k ?? 3500, source, floored };
 }
 
 export interface WeightPoint {

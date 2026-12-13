@@ -502,3 +502,30 @@ export const foodAdvice = sqliteTable('food_advice', {
 	restUntil: text('rest_until'),
 	updatedAt: createdAt()
 });
+
+/**
+ * Spec 014 «Программа питания», step 1 (13.12.2026): what the program needs of the owner's health beyond «Питание»'s
+ * profile — the weight's milestones, which reminders apply (a medicine, a lab result), when the next tests are. One row.
+ * Personal: it lives only in the database, entered on «Профиль здоровья», never in the repository.
+ */
+export const healthProfile = sqliteTable('health_profile', {
+	id: integer('id').primaryKey(),
+	/** kg, JSON array, from the start towards the goal: [104, 100, 95, 90] */
+	milestones: text('milestones').notNull().default('[]'),
+	/** keys of MED_FLAGS (src/lib/health.ts), JSON array */
+	medFlags: text('med_flags').notNull().default('[]'),
+	/** keys of CONDITION_FLAGS, JSON array */
+	conditionFlags: text('condition_flags').notNull().default('[]'),
+	nextLabDate: text('next_lab_date'),
+	updatedAt: createdAt()
+});
+
+/** one lab value: the code from LABS (src/lib/health.ts), its unit as written then */
+export const labResults = sqliteTable('lab_results', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	date: text('date').notNull(),
+	code: text('code').notNull(),
+	value: real('value').notNull(),
+	unit: text('unit').notNull(),
+	createdAt: createdAt()
+});

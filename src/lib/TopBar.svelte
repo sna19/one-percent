@@ -61,7 +61,7 @@
 	<div class="row">
 		<div class="left">
 			{#if back}
-				<a class="back" href={back.href} aria-label="Назад: {back.label}"><ChevronLeft size={22} />{back.label}</a>
+				<a class="back" href={back.href} aria-label="Назад: {back.label}"><ChevronLeft size={22} /><span>{back.label}</span></a>
 			{:else if onAdd}
 				<button class="icon" aria-label="Записать во входящие" title="Во входящие" onclick={onAdd}><Plus size={24} /></button>
 			{/if}
@@ -178,8 +178,17 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	/* the small title is hidden under the large one: it takes no room then, so «‹ назад» is not squeezed by it */
 	.bar:not(.compact) .center {
 		pointer-events: none;
+		max-width: 0;
+	}
+	.back :global(svg) {
+		flex: none;
+	}
+	.back span {
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	/* Spec 011: a calm secondary «?» beside the title; the touch area is larger than the glyph */
 	.help {

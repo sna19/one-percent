@@ -67,9 +67,11 @@
 	}
 	const step = (s: IntSetting, d: number) => {
 		const cur = typeof v[s.key] === 'number' ? (v[s.key] as number) : s.nullable ? s.min - 1 : s.default;
-		const next = cur + d;
+		// a step of its own (milligrams by 100); off the grid it snaps to the next mark
+		const by = s.step ?? 1;
+		const next = d > 0 ? Math.floor(cur / by) * by + by : Math.ceil(cur / by) * by - by;
 		if (s.nullable && next < s.min) return save(s.key, null);
-		if (next < s.min || next > s.max) return;
+		if (next < s.min || next > s.max) return void (cur !== (d > 0 ? s.max : s.min) && save(s.key, d > 0 ? s.max : s.min));
 		save(s.key, next);
 	};
 	const shown = (s: Setting) => {
