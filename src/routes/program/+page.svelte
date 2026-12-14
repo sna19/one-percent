@@ -9,6 +9,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import TopBar from '#lib/TopBar.svelte';
 	import QuickCapture from '#lib/inbox/QuickCapture.svelte';
+	import DayPlan from '#lib/program/DayPlan.svelte';
 	import { diffDays, todayStr } from '#lib/dates.js';
 	import { fmt } from '#lib/food.js';
 	import { LAB, NORM_STATE_LABEL, type NormRow, type ProgramDay } from '#lib/health.js';
@@ -16,7 +17,7 @@
 	/**
 	 * Spec 014 «Программа питания» (owner 13.12.2026: «новая иконка в 1%, но интегрирована с калориями и весом»). Step 1:
 	 * the day's fact from «Питание»'s journal against the program's norms, the weight against its milestones, the last
-	 * lab values and when the next tests are. The menu, the swaps and the shopping come in the next steps.
+	 * lab values and when the next tests are. Step 3: the plan of the day on top (DayPlan).
 	 */
 	let capture: QuickCapture;
 	let today = $state(todayStr());
@@ -61,6 +62,8 @@
 	{#if error}<p class="err" role="alert">{error}</p>{/if}
 
 	{#if data}
+		<DayPlan plan={data.plan} {today} onday={(d) => (data = d)} />
+
 		<section class="card" aria-labelledby="h-norms">
 			<div class="head">
 				<h2 id="h-norms">Норма и факт</h2>

@@ -562,3 +562,23 @@ export const memoryWords = sqliteTable('memory_words', {
 	foundAt: text('found_at'),
 	createdAt: createdAt()
 });
+
+/**
+ * Spec 014, step 3: a meal of the program's day as it went — only where it differs from the week's template (a dish
+ * swapped, eaten, eaten something else). `entryIds` — the journal entries «Съел по плану» wrote, to undo them.
+ */
+export const planMeals = sqliteTable(
+	'plan_meals',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		date: text('date').notNull(),
+		slot: text('slot', { enum: ['breakfast', 'lunch', 'dinner', 'snack'] }).notNull(),
+		dish: text('dish'),
+		status: text('status', { enum: ['planned', 'eaten', 'swapped', 'skipped'] }).notNull().default('planned'),
+		fromDish: text('from_dish'),
+		entryIds: text('entry_ids').notNull().default('[]'),
+		pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+		updatedAt: createdAt()
+	},
+	(t) => [uniqueIndex('plan_meals_date_slot').on(t.date, t.slot)]
+);

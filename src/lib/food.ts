@@ -69,6 +69,7 @@ export const MEALS: { key: Meal; label: string }[] = [
 	{ key: 'dinner', label: 'Ужин' },
 	{ key: 'snack', label: 'Перекусы' }
 ];
+export const isMeal = (m: unknown): m is Meal => MEALS.some((x) => x.key === m);
 /** the meal the clock suggests: before 11 — breakfast, before 16 — lunch, before 21 — dinner, then a snack */
 export function mealOf(hour: number): Meal {
 	return hour < 11 ? 'breakfast' : hour < 16 ? 'lunch' : hour < 21 ? 'dinner' : 'snack';

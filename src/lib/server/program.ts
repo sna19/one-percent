@@ -17,6 +17,7 @@ import {
 } from '../health.js';
 import { setting } from './appSettings.js';
 import type { Db } from './db.js';
+import { planDay } from './food/plan.js';
 import { bodyOf, entriesOf } from './food/diary.js';
 import { healthProfile, labResults } from './schema.js';
 import { InputError } from './settings.js';
@@ -114,6 +115,7 @@ export function programDay(db: Db, today: DateStr): ProgramDay {
 	const labList = labsOf(db);
 	return {
 		today,
+		plan: planDay(db, today),
 		norms,
 		rows: normRows(sum(entries), norms),
 		logged: entries.length > 0,

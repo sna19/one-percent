@@ -3,6 +3,7 @@ import { addDays, isDateStr, weekDays, weekStart, type DateStr } from '../../dat
 import {
 	DEFAULT_PROFILE,
 	empty,
+	isMeal,
 	MEALS,
 	NUTRIENT_KEYS,
 	per100Of,
@@ -147,7 +148,6 @@ export function saveProfile(db: Db, b: Record<string, unknown>) {
 
 // ── the diary ────────────────────────────────────────────────────────────────────────────────────
 
-const isMeal = (m: unknown): m is Meal => MEALS.some((x) => x.key === m);
 function amountOf(v: unknown): number {
 	const n = Number(v);
 	if (!Number.isFinite(n) || n <= 0 || n > 5000) throw new InputError('Количество — число больше нуля');

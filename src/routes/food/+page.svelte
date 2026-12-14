@@ -25,7 +25,7 @@
 	import { appNum } from '#lib/appSettings.svelte.js';
 	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
-	import { amountText, fmt, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, sum, type AdviceGoal, type AdviceView, type DayData, type Entry, type Meal } from '#lib/food.js';
+	import { amountText, fmt, isMeal, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, sum, type AdviceGoal, type AdviceView, type DayData, type Entry, type Meal } from '#lib/food.js';
 
 	/**
 	 * «Питание» (owner 9.12.2026: «только когда записываются калории — есть контроль»). The day: what is left of the
@@ -67,7 +67,16 @@
 		} catch {
 			/* nothing kept */
 		}
-		load().then(() => nav.restore(keyOf(page.url)));
+		// «Съел другое» of the program's plan (Spec 014, step 3): today's journal with that meal's picker open
+		const add = page.url.searchParams.get('add');
+		if (isMeal(add)) {
+			day = today;
+			history.replaceState(history.state, '', page.url.pathname);
+		}
+		load().then(() => {
+			if (isMeal(add)) picker = add;
+			else nav.restore(keyOf(page.url));
+		});
 		const wake = () => {
 			if (document.visibilityState !== 'visible') return;
 			const t = todayStr();

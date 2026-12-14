@@ -1,5 +1,6 @@
 import type { DateStr } from './dates.js';
 import type { Nutrients, Targets, TrendPoint } from './food.js';
+import type { PlanDay } from './plan.js';
 
 /**
  * Spec 014 «Программа питания», step 1 (13.12.2026): the owner's health as the program needs it. The catalogs here are
@@ -180,6 +181,8 @@ export const NORM_STATE_LABEL: Record<NormState, string> = { ok: 'в норме'
 /** what «Программа» gets: the day's norms and fact, the weight against its milestones, the lab values */
 export interface ProgramDay {
 	today: DateStr;
+	/** the day's meals by the plan (step 3) */
+	plan: PlanDay;
 	norms: Norms;
 	rows: NormRow[];
 	/** something written in the journal today */

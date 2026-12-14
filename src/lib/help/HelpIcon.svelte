@@ -39,6 +39,9 @@
 	import ChartLine from '@lucide/svelte/icons/chart-line';
 	import Sprout from '@lucide/svelte/icons/sprout';
 	import Tags from '@lucide/svelte/icons/tags';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
+	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -85,7 +88,10 @@
 		trash: Trash2,
 		'week-range': CalendarRange,
 		stats: ChartLine,
-		skin: Sprout
+		skin: Sprout,
+		ate: CircleCheck,
+		swap: ArrowLeftRight,
+		undo: Undo2
 	};
 	const Icon = $derived(MAP[name]);
 </script>
