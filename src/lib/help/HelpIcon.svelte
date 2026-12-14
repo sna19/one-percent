@@ -42,6 +42,8 @@
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
+	import Pin from '@lucide/svelte/icons/pin';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -91,7 +93,9 @@
 		skin: Sprout,
 		ate: CircleCheck,
 		swap: ArrowLeftRight,
-		undo: Undo2
+		undo: Undo2,
+		pin: Pin,
+		regen: RefreshCw
 	};
 	const Icon = $derived(MAP[name]);
 </script>

@@ -39,8 +39,10 @@ export interface PlanMealView {
 	/** null — the free meal of the week: whatever, within its limit */
 	dish: DishView | null;
 	status: MealStatus;
-	/** the template's dish when another was eaten instead («Заменить») */
+	/** the planned dish when another was eaten instead («Заменить») */
 	fromCode: string | null;
+	/** chosen by the owner in «Неделя»: the generator keeps it */
+	pinned: boolean;
 }
 
 export interface PlanDay {
@@ -53,12 +55,26 @@ export interface PlanDay {
 	freeKcal: number;
 }
 
+/** the red lines of a dish: of its foods, once each */
+export const dishLines = (d: DishView): FoodTag[] => [...new Set(d.items.flatMap((i) => i.lines))];
+
 /** a swap: a dish of the same meal and place, about as many calories */
 export interface SwapOption {
 	dish: DishView;
 	/** kcal against the dish swapped: +40, −25 */
 	diff: number;
 }
+
+/** a week of the plan: its days and the rules it does not meet, in words */
+export interface WeekView {
+	start: DateStr;
+	days: PlanDay[];
+	warnings: string[];
+	/** the dishes' calories of a day plus this reserve are held within the registry's range */
+	reserve: number;
+}
+
+export const WEEKDAY_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 
 /** the slots in the order of the day (the journal's meals, the snack before dinner) */
 export const DAY_SLOTS: Meal[] = ['breakfast', 'lunch', 'snack', 'dinner'];

@@ -582,3 +582,14 @@ export const planMeals = sqliteTable(
 	},
 	(t) => [uniqueIndex('plan_meals_date_slot').on(t.date, t.slot)]
 );
+
+/**
+ * Spec 015, step 4: a generated week of the program's plan. `seed` turns the dishes of the template's rotation — 0 is
+ * the spec's first week, every new week and every «Пересобрать» one more — so weeks differ, and the same week
+ * generated again comes out the same.
+ */
+export const planWeeks = sqliteTable('plan_weeks', {
+	start: text('start').primaryKey(),
+	seed: integer('seed').notNull().default(0),
+	generatedAt: createdAt()
+});

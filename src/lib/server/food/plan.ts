@@ -1,20 +1,22 @@
-import { and, eq, inArray } from 'drizzle-orm';
-import type { DateStr } from '../../dates.js';
+import { and, count, eq, gte, inArray, lte } from 'drizzle-orm';
+import { weekDays, weekStart, type DateStr } from '../../dates.js';
 import { isMeal, NUTRIENT_KEYS, scale, sum, type Meal, type Nutrients } from '../../food.js';
-import { DAY_SLOTS, type DayType, type DishView, type PlanDay, type PlanMealView, type SwapOption } from '../../plan.js';
+import { DAY_SLOTS, type DayType, type DishView, type PlanDay, type PlanMealView, type SwapOption, type WeekView } from '../../plan.js';
 import { LINE } from '../../redlines.js';
 import { setting } from '../appSettings.js';
 import type { Db } from '../db.js';
-import { foodLog, planMeals } from '../schema.js';
+import { foodLog, planMeals, planWeeks } from '../schema.js';
 import { InputError } from '../settings.js';
 import { catalogFood, everyday } from './catalog.js';
 import { addEntry } from './diary.js';
 import { DAY_TYPES, DISHES, ITEM_NAME, WEEK_TEMPLATE, type DishSeed } from './dishes.js';
 import { linesReader } from './lines.js';
+import { candidates, generate, weekWarnings, type Cell, type GenDish, type WeekRules } from './week.js';
 
 /**
- * Spec 014, step 3: the dishes and the program's day. A dish is resolved once against the catalog (its nutrients
- * from the grams); the day takes the week's template by the weekday, a row of `plan_meals` where it went otherwise.
+ * Spec 014, steps 3–4: the dishes and the program's days. A dish is resolved once against the catalog (its nutrients
+ * from the grams). A week is generated the first time one of its days is asked for (`ensureWeek`): a row of
+ * `plan_meals` for every meal, planned; eating, swapping, pinning change that row.
  */
 
 interface Resolved {
@@ -42,6 +44,20 @@ export function resolvedDishes(): Map<string, Resolved> {
 	return (cache = m);
 }
 
+/** the dishes as the generator sees them */
+export function genDishes(): GenDish[] {
+	return [...resolvedDishes().values()].map(({ seed: d, n }) => ({
+		code: d.code,
+		slot: d.slot,
+		name: d.name,
+		place: d.place,
+		days: d.days,
+		night: d.night,
+		tags: d.tags ?? [],
+		kcal: n.kcal ?? 0
+	}));
+}
+
 function dishView(code: string, lines: ReturnType<typeof linesReader>): DishView {
 	const r = resolvedDishes().get(code);
 	if (!r) throw new InputError('Нет такого блюда');
@@ -60,37 +76,141 @@ const weekday = (date: DateStr) => new Date(`${date}T00:00:00Z`).getUTCDay();
 export const dayTypeOf = (date: DateStr): DayType => DAY_TYPES[weekday(date)];
 const templateOf = (date: DateStr, slot: Meal) => WEEK_TEMPLATE[weekday(date)][slot];
 
-export function planDay(db: Db, date: DateStr): PlanDay {
+export function weekRules(db: Db): WeekRules {
+	return {
+		legumes: setting(db, 'food.week_legumes'),
+		fish: setting(db, 'food.week_fish'),
+		redMeat: setting(db, 'food.week_red_meat'),
+		repeat: setting(db, 'food.week_repeat'),
+		dayMin: setting(db, 'food.day_kcal_min'),
+		dayMax: setting(db, 'food.day_kcal_max'),
+		reserve: setting(db, 'food.plan_reserve'),
+		freeKcal: setting(db, 'food.free_meal')
+	};
+}
+
+const weekRows = (db: Db, start: DateStr) =>
+	db
+		.select()
+		.from(planMeals)
+		.where(and(gte(planMeals.date, start), lte(planMeals.date, weekDays(start)[6])))
+		.all();
+
+/**
+ * The week's open meals by the generator: a meal with a row stays as it is (eaten, pinned, planned before), a past
+ * day without a row keeps the template; the free meal is the template's (Saturday's lunch).
+ */
+function fill(db: Db, start: DateStr, seed: number, today: DateStr) {
+	const rows = weekRows(db, start);
+	const cells: (Cell & { row: boolean })[] = weekDays(start).flatMap((date) =>
+		DAY_SLOTS.map((slot) => {
+			const row = rows.find((r) => r.date === date && r.slot === slot);
+			const base = templateOf(date, slot);
+			const fixed = !!row || date < today || base === null;
+			return { date, type: dayTypeOf(date), slot, code: row ? row.dish : base, fixed, base, row: !!row };
+		})
+	);
+	const done = generate(cells, genDishes(), weekRules(db), seed);
+	const now = new Date().toISOString();
+	for (const [i, c] of done.entries()) {
+		if (cells[i].row) continue;
+		db.insert(planMeals).values({ date: c.date, slot: c.slot, dish: c.code, status: 'planned', updatedAt: now }).onConflictDoNothing().run();
+	}
+}
+
+/** the week of `date`, generated once: the first week ever is the spec's template (seed 0), every next one turns it */
+export function ensureWeek(db: Db, date: DateStr, today: DateStr) {
+	const start = weekStart(date);
+	if (db.select().from(planWeeks).where(eq(planWeeks.start, start)).get()) return;
+	db.transaction(() => {
+		const seed = db.select({ n: count() }).from(planWeeks).get()!.n;
+		db.insert(planWeeks).values({ start, seed }).run();
+		fill(db, start, seed, today);
+	});
+}
+
+/**
+ * «Пересобрать неделю»: the planned meals from today on that the owner did not pin are generated again, the rotation
+ * turned once more (after the rules in the registry were changed, or just for other dishes).
+ */
+export function regenWeek(db: Db, date: DateStr, today: DateStr) {
+	ensureWeek(db, date, today);
+	const start = weekStart(date);
+	const w = db.select().from(planWeeks).where(eq(planWeeks.start, start)).get()!;
+	db.transaction(() => {
+		const gone = weekRows(db, start).filter((r) => r.date >= today && r.status === 'planned' && !r.pinned);
+		if (gone.length)
+			db.delete(planMeals)
+				.where(
+					inArray(
+						planMeals.id,
+						gone.map((r) => r.id)
+					)
+				)
+				.run();
+		db.update(planWeeks)
+			.set({ seed: w.seed + 1 })
+			.where(eq(planWeeks.start, start))
+			.run();
+		fill(db, start, w.seed + 1, today);
+	});
+}
+
+export function planDay(db: Db, date: DateStr, today: DateStr = date): PlanDay {
+	ensureWeek(db, date, today);
 	const lines = linesReader(db);
 	const rows = db.select().from(planMeals).where(eq(planMeals.date, date)).all();
 	const freeKcal = setting(db, 'food.free_meal');
 	const meals: PlanMealView[] = DAY_SLOTS.map((slot) => {
 		const row = rows.find((r) => r.slot === slot);
 		const code = row ? row.dish : templateOf(date, slot);
-		return { slot, dish: code ? dishView(code, lines) : null, status: row?.status ?? 'planned', fromCode: row?.fromDish ?? null };
+		return { slot, dish: code ? dishView(code, lines) : null, status: row?.status ?? 'planned', fromCode: row?.fromDish ?? null, pinned: row?.pinned ?? false };
 	});
 	const planKcal = Math.round(meals.reduce((n, m) => n + (m.dish ? (m.dish.n.kcal ?? 0) : freeKcal), 0));
 	return { date, type: dayTypeOf(date), meals, planKcal, freeKcal };
 }
 
-/**
- * «Заменить»: dishes of the same meal (lunch: of the day's place — the office's on an office day), within ± the
- * registry's share of calories, the nearest first; at least two, so there is always a choice.
- */
-export function swapOptions(db: Db, date: DateStr, slot: unknown): SwapOption[] {
+/** the week: its days and the rules it misses, in words */
+export function weekView(db: Db, date: DateStr, today: DateStr): WeekView {
+	const start = weekStart(date);
+	const days = weekDays(start).map((d) => planDay(db, d, today));
+	const cells: Cell[] = days.flatMap((d) => d.meals.map((m) => ({ date: d.date, type: d.type, slot: m.slot, code: m.dish?.code ?? null, fixed: true })));
+	const rules = weekRules(db);
+	return { start, days, warnings: weekWarnings(cells, genDishes(), rules, today), reserve: rules.reserve };
+}
+
+function mealOf(db: Db, date: DateStr, slot: unknown) {
 	if (!isMeal(slot)) throw new InputError('Нет такого приёма');
 	const day = planDay(db, date);
-	const meal = day.meals.find((m) => m.slot === slot)!;
-	const ctx = day.type === 'office' ? 'office' : 'home';
+	return { day, meal: day.meals.find((m) => m.slot === slot)!, slot };
+}
+function optionsOf(db: Db, day: PlanDay, meal: PlanMealView): SwapOption[] {
 	const base = meal.dish ? (meal.dish.n.kcal ?? 0) : day.freeKcal;
-	const share = setting(db, 'food.swap_kcal') / 100;
 	const lines = linesReader(db);
-	const all = DISHES.filter((d) => d.slot === slot && d.code !== meal.dish?.code && (slot !== 'lunch' || d.place === ctx || d.place === 'any'))
+	return candidates(genDishes(), day.type, meal.slot)
+		.filter((d) => d.code !== meal.dish?.code)
 		.map((d) => dishView(d.code, lines))
 		.map((dish) => ({ dish, diff: Math.round((dish.n.kcal ?? 0) - base) }))
 		.sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff));
+}
+
+/**
+ * «Заменить»: dishes the meal may take (lunch: of the day's place — the office's on an office day), within ± the
+ * registry's share of calories, the nearest first; at least two, so there is always a choice.
+ */
+export function swapOptions(db: Db, date: DateStr, slot: unknown): SwapOption[] {
+	const { day, meal } = mealOf(db, date, slot);
+	const all = optionsOf(db, day, meal);
+	const base = meal.dish ? (meal.dish.n.kcal ?? 0) : day.freeKcal;
+	const share = setting(db, 'food.swap_kcal') / 100;
 	const close = all.filter((o) => Math.abs(o.diff) <= base * share).slice(0, 3);
 	return close.length >= 2 ? close : all.slice(0, 2);
+}
+
+/** «Неделя»: every dish the meal may take, the nearest in calories first */
+export function planOptions(db: Db, date: DateStr, slot: unknown): SwapOption[] {
+	const { day, meal } = mealOf(db, date, slot);
+	return optionsOf(db, day, meal);
 }
 
 function rowOf(db: Db, date: DateStr, slot: Meal) {
@@ -100,7 +220,7 @@ function rowOf(db: Db, date: DateStr, slot: Meal) {
 		.where(and(eq(planMeals.date, date), eq(planMeals.slot, slot)))
 		.get();
 }
-function put(db: Db, date: DateStr, slot: Meal, v: { dish: string | null; status: 'planned' | 'eaten' | 'swapped'; fromDish: string | null; entryIds: number[] }) {
+function put(db: Db, date: DateStr, slot: Meal, v: { dish: string | null; status: 'planned' | 'eaten' | 'swapped'; fromDish: string | null; entryIds: number[]; pinned: boolean }) {
 	const set = { ...v, entryIds: JSON.stringify(v.entryIds), updatedAt: new Date().toISOString() };
 	db.insert(planMeals)
 		.values({ date, slot, ...set })
@@ -113,34 +233,32 @@ function put(db: Db, date: DateStr, slot: Meal, v: { dish: string | null; status
  * one tap; the meal is eaten. Grams are corrected in «Питании», as any entry.
  */
 export function eatPlanned(db: Db, date: DateStr, slot: unknown, code?: unknown): number[] {
-	if (!isMeal(slot)) throw new InputError('Нет такого приёма');
-	const meal = planDay(db, date).meals.find((m) => m.slot === slot)!;
+	const { meal, slot: s } = mealOf(db, date, slot);
 	if (meal.status === 'eaten') throw new InputError('Этот приём уже записан');
 	const dishCode = typeof code === 'string' && code ? code : meal.dish?.code;
 	if (!dishCode) throw new InputError('Свободный приём: запишите, что съели, в «Питании»');
 	const r = resolvedDishes().get(dishCode);
-	if (!r || r.seed.slot !== slot) throw new InputError('Это блюдо другого приёма');
-	const template = templateOf(date, slot);
+	if (!r || r.seed.slot !== s) throw new InputError('Это блюдо другого приёма');
+	const planned = meal.dish?.code ?? null;
 	return db.transaction(() => {
-		const ids = r.items.map((i) => addEntry(db, { date, meal: slot, ref: i.ref, amount: i.grams, portion: '' }));
-		put(db, date, slot, { dish: dishCode, status: 'eaten', fromDish: dishCode !== template ? template : null, entryIds: ids });
+		const ids = r.items.map((i) => addEntry(db, { date, meal: s, ref: i.ref, amount: i.grams, portion: '' }));
+		put(db, date, s, { dish: dishCode, status: 'eaten', fromDish: dishCode !== planned ? planned : null, entryIds: ids, pinned: meal.pinned });
 		return ids;
 	});
 }
 
 /** «Съел другое»: the meal is marked as swapped; what was eaten is written in «Питании» as always */
 export function ateOther(db: Db, date: DateStr, slot: unknown) {
-	if (!isMeal(slot)) throw new InputError('Нет такого приёма');
-	const meal = planDay(db, date).meals.find((m) => m.slot === slot)!;
+	const { meal, slot: s } = mealOf(db, date, slot);
 	if (meal.status === 'eaten') throw new InputError('Этот приём уже записан по плану — сначала отмените');
-	put(db, date, slot, { dish: meal.dish?.code ?? null, status: 'swapped', fromDish: null, entryIds: [] });
+	put(db, date, s, { dish: meal.dish?.code ?? null, status: 'swapped', fromDish: null, entryIds: [], pinned: meal.pinned });
 }
 
-/** back to the plan: the entries «Съел по плану» wrote are taken out of the journal (those still there) */
+/** back to the plan: the entries «Съел по плану» wrote leave the journal (those still there), the planned dish is back */
 export function undoMeal(db: Db, date: DateStr, slot: unknown) {
-	if (!isMeal(slot)) throw new InputError('Нет такого приёма');
-	const row = rowOf(db, date, slot);
-	if (!row) return;
+	const { slot: s } = mealOf(db, date, slot);
+	const row = rowOf(db, date, s);
+	if (!row || row.status === 'planned') return;
 	let ids: number[] = [];
 	try {
 		ids = (JSON.parse(row.entryIds) as unknown[]).filter((x): x is number => typeof x === 'number');
@@ -149,7 +267,15 @@ export function undoMeal(db: Db, date: DateStr, slot: unknown) {
 	}
 	db.transaction(() => {
 		if (ids.length) db.delete(foodLog).where(and(inArray(foodLog.id, ids), eq(foodLog.date, date))).run();
-		db.delete(planMeals).where(eq(planMeals.id, row.id)).run();
+		put(db, date, s, { dish: row.fromDish ?? row.dish, status: 'planned', fromDish: null, entryIds: [], pinned: row.pinned });
 	});
 }
 
+/** «Неделя»: the owner puts a dish on a meal — pinned, «Пересобрать» keeps it; `code` null only unpins */
+export function setPlanned(db: Db, date: DateStr, slot: unknown, code: unknown) {
+	const { day, meal, slot: s } = mealOf(db, date, slot);
+	if (meal.status !== 'planned') throw new InputError('Этот приём уже отмечен');
+	if (code === null) return void put(db, date, s, { dish: meal.dish?.code ?? null, status: 'planned', fromDish: null, entryIds: [], pinned: false });
+	if (typeof code !== 'string' || !candidates(genDishes(), day.type, s).some((d) => d.code === code)) throw new InputError('Это блюдо не подходит этому приёму');
+	put(db, date, s, { dish: code, status: 'planned', fromDish: null, entryIds: [], pinned: true });
+}

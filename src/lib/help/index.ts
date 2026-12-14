@@ -56,5 +56,7 @@ export const ICON_NAMES = [
 	'tags',
 	'ate',
 	'swap',
-	'undo'
+	'undo',
+	'pin',
+	'regen'
 ] as const;

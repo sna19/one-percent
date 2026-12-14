@@ -239,6 +239,13 @@
       "when": 1797288299406,
       "tag": "0033_plan_meals",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797290094276,
+      "tag": "0034_plan_weeks",
+      "breakpoints": true
     }
   ]
 }

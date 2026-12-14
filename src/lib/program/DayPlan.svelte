@@ -8,10 +8,11 @@
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Sheet from '#lib/Sheet.svelte';
 	import RedLines from '#lib/food/RedLines.svelte';
+	import DishOptions from './DishOptions.svelte';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { fmt, type Meal } from '#lib/food.js';
 	import type { ProgramDay } from '#lib/health.js';
-	import { DAY_TYPE_LABEL, SLOT_LABEL, type DishView, type PlanDay, type PlanMealView, type SwapOption } from '#lib/plan.js';
-	import type { FoodTag } from '#lib/redlines.js';
+	import { DAY_TYPE_LABEL, dishLines, SLOT_LABEL, type PlanDay, type PlanMealView, type SwapOption } from '#lib/plan.js';
 
 	/**
 	 * Spec 014, step 3: the plan of the day — a dish for every meal. «Съел по плану» writes the dish's foods to
@@ -31,8 +32,6 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
-	const linesOf = (d: DishView): FoodTag[] => [...new Set(d.items.flatMap((i) => i.lines))];
-	const signed = (n: number) => (n > 0 ? `+${fmt(n)}` : n < 0 ? `−${fmt(-n)}` : '±0');
 
 	async function act(body: Record<string, unknown>): Promise<boolean> {
 		if (busy) return false;
@@ -67,8 +66,9 @@
 <section class="card" aria-labelledby="h-plan">
 	<div class="head">
 		<h2 id="h-plan">План на сегодня</h2>
-		<span class="muted small">{DAY_TYPE_LABEL[plan.type]} · ≈ {fmt(plan.planKcal)} ккал</span>
+		<a class="more" href="/program/week?from=program">Неделя<ChevronRight size={16} /></a>
 	</div>
+	<p class="muted small sub">{DAY_TYPE_LABEL[plan.type]} · ≈ {fmt(plan.planKcal)} ккал</p>
 	{#if error}<p class="err small" role="alert">{error}</p>{/if}
 	<ul class="meals">
 		{#each plan.meals as m (m.slot)}
@@ -88,7 +88,7 @@
 								>{#if m.status === 'eaten'}<CircleCheck size={14} />{m.fromCode ? 'съедено, замена' : 'съедено'} · {/if}<span class="num"
 									>{fmt(m.dish.n.kcal ?? 0)} ккал · {fmt(m.dish.n.p ?? 0)} г белка</span
 								>
-								<RedLines lines={linesOf(m.dish)} compact /></span
+								<RedLines lines={dishLines(m.dish)} compact /></span
 							>
 						{:else}
 							<span class="name">Свободный приём</span>
@@ -137,17 +137,7 @@
 		{:else}
 			{#if options.length}
 				<p class="muted small">Тот же приём, примерно столько же калорий. Тап — съел это, запишется в «Питание».</p>
-				<ul class="opts">
-					{#each options as o (o.dish.code)}
-						<li>
-							<button class="opt" disabled={busy} onclick={() => choose(o)}>
-								<span class="oname">{o.dish.name}<RedLines lines={linesOf(o.dish)} compact /></span>
-								<span class="muted small num">{fmt(o.dish.n.kcal ?? 0)} ккал ({signed(o.diff)}) · {fmt(o.dish.n.p ?? 0)} г белка</span>
-								<span class="muted small">{o.dish.items.map((i) => i.name).join(', ')}</span>
-							</button>
-						</li>
-					{/each}
-				</ul>
+				<DishOptions {options} {busy} onpick={choose} />
 			{/if}
 			<button class="other" disabled={busy} onclick={() => swapping && other(swapping.slot)}><Plus size={20} />Съел другое — записать в «Питании»</button>
 		{/if}
@@ -171,6 +161,17 @@
 	h2 {
 		margin: 0;
 		font-size: 17px;
+	}
+	.more {
+		display: inline-flex;
+		align-items: center;
+		min-height: 32px;
+		color: var(--muted);
+		font-size: 14px;
+		text-decoration: none;
+	}
+	.sub {
+		margin: 0;
 	}
 	.muted {
 		color: var(--muted);
@@ -295,32 +296,6 @@
 	}
 	.items p {
 		margin: 0 0 8px;
-	}
-	.opts {
-		list-style: none;
-		margin: 8px 0;
-		padding: 0;
-		display: grid;
-		gap: 8px;
-	}
-	.opt {
-		display: grid;
-		gap: 2px;
-		width: 100%;
-		padding: 10px 12px;
-		border: 1px solid var(--line);
-		border-radius: 12px;
-		background: var(--bg);
-		color: var(--text);
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
-	}
-	.oname {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		font-weight: 600;
 	}
 	.other {
 		display: flex;
