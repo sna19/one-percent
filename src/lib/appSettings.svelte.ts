@@ -1,4 +1,4 @@
-import { defaults, num, type Values } from './registry.js';
+import { defaults, num, str, type Values } from './registry.js';
 
 /**
  * #29 — the registry's values on the device: kept from the last visit (they work offline), refreshed from the
@@ -30,3 +30,5 @@ export async function loadAppSettings() {
 
 /** A number-rule of the registry, reactive. */
 export const appNum = (key: string) => num(appSettings.v, key);
+/** A choice of the registry, reactive. */
+export const appStr = (key: string) => str(appSettings.v, key);

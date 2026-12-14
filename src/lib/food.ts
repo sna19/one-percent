@@ -334,6 +334,8 @@ export interface Entry extends Nutrients {
 	/** the food's marks, by the entry's own nutrients (filled when the day is read) */
 	tags?: Tag[];
 	lines?: FoodTag[];
+	/** when it was written (ISO, UTC): an entry after the kitchen closed gets a quiet mark */
+	at?: string;
 }
 
 /** a food eaten before: one tap adds it again as it was last time */
@@ -474,6 +476,8 @@ export interface DayData {
 	advice: Advice | null;
 	/** the day's week, Sunday to Saturday: calories of each day, null where nothing is written */
 	week: { date: DateStr; kcal: number | null }[];
+	/** 'HH:MM' from which the kitchen is closed (the program); null on a night shift */
+	kitchenClose: string | null;
 }
 
 /**

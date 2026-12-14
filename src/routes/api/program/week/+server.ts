@@ -2,12 +2,14 @@ import { error, json } from '@sveltejs/kit';
 import { isDateStr, todayStr } from '#lib/dates.js';
 import { getDb } from '#lib/server/db.js';
 import { planOptions, regenWeek, setPlanned, weekView } from '#lib/server/food/plan.js';
+import { setScenario } from '#lib/server/food/scenario.js';
 import { InputError } from '#lib/server/settings.js';
 
 /**
  * Spec 015, step 4: the program's week. GET ?date=&today= — the week of the date: its days and the rules it misses;
  * GET ?date=&slot= — every dish that meal may take. POST { action, date, today, … }: 'plan' { slot, code } (pinned;
- * code null unpins) | 'regen' (the planned, unpinned meals from today on, once more). Answers with the week.
+ * code null unpins) | 'regen' (the planned, unpinned meals from today on, once more) | 'scenario' { kind, place?, slot? }
+ * of the date. Answers with the week.
  */
 const dayOf = (v: unknown) => (isDateStr(v) ? v : todayStr());
 
@@ -36,6 +38,7 @@ export async function POST({ request }) {
 	return guard(() => {
 		if (b.action === 'plan') setPlanned(db, date, b.slot, b.code ?? null);
 		else if (b.action === 'regen') regenWeek(db, date, today);
+		else if (b.action === 'scenario') setScenario(db, date, b);
 		else error(400, 'unknown action');
 		return json(weekView(db, date, today));
 	});

@@ -6,6 +6,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Scale from '@lucide/svelte/icons/scale';
 	import Copy from '@lucide/svelte/icons/copy';
+	import Moon from '@lucide/svelte/icons/moon';
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import TopBar from '#lib/TopBar.svelte';
@@ -23,7 +24,7 @@
 	import DaySummary from '#lib/food/DaySummary.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { appNum } from '#lib/appSettings.svelte.js';
-	import { addDays, todayStr, type DateStr } from '#lib/dates.js';
+	import { addDays, toDateStr, todayStr, type DateStr } from '#lib/dates.js';
 	import { dayTitle } from '#lib/today.js';
 	import { amountText, fmt, isMeal, LIMIT_LABEL, limitState, mealOf, MEALS, NUTRIENTS, PRODUCE_G, saltG, saltText, sum, type AdviceGoal, type AdviceView, type DayData, type Entry, type Meal } from '#lib/food.js';
 
@@ -50,6 +51,18 @@
 	 * это важно… по нажатию на калории раскрыть»): a tap on a meal's calories opens the line under every meal, and
 	 * the choice is kept on the device — one who reads them once reads them every day.
 	 */
+	/**
+	 * Spec 015, step 4: an entry written after the kitchen closed (the program's time; none on a night shift) — a quiet
+	 * mark, no reproach. Written that same evening, not a day caught up on later.
+	 */
+	function late(e: Entry): boolean {
+		const close = data?.kitchenClose;
+		if (!close || !e.at) return false;
+		const d = new Date(e.at);
+		const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+		return toDateStr(d) === e.date && hm >= close;
+	}
+
 	const MACROS = 'food-meal-macros';
 	let macros = $state(false);
 	function toggleMacros() {
@@ -290,7 +303,7 @@
 								<button class="erow" onclick={() => (editing = e)}>
 									<span class="en" dir="auto">{e.name}</span>
 									<span class="ek num">{fmt(e.kcal)}</span>
-									<small class="num">{[e.ref === 'quick' ? 'без продукта' : amountText(e.amount, e.portion, e.grams), saltText(e.na)].filter(Boolean).join(' · ')}{#if e.tags?.length}{' '}<FoodTags tags={e.tags} limit={2} />{/if}{#if e.lines?.length}{' '}<RedLines lines={e.lines} compact />{/if}</small>
+									<small class="num">{[e.ref === 'quick' ? 'без продукта' : amountText(e.amount, e.portion, e.grams), saltText(e.na)].filter(Boolean).join(' · ')}{#if e.tags?.length}{' '}<FoodTags tags={e.tags} limit={2} />{/if}{#if e.lines?.length}{' '}<RedLines lines={e.lines} compact />{/if}{#if late(e)}<span class="late"> · <Moon size={12} />после кухни</span>{/if}</small>
 								</button>
 							</li>
 						{/each}
@@ -685,6 +698,13 @@
 		grid-column: 1 / -1;
 		font-size: 12px;
 		color: var(--muted);
+	}
+	.late {
+		white-space: nowrap;
+	}
+	.late :global(svg) {
+		vertical-align: -1px;
+		margin-right: 2px;
 	}
 	.plain {
 		display: inline-flex;

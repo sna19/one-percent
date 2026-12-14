@@ -1,23 +1,14 @@
 <script lang="ts">
-	import { slide } from 'svelte/transition';
-	import { goto } from '$app/navigation';
-	import CircleCheck from '@lucide/svelte/icons/circle-check';
-	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
-	import Undo2 from '@lucide/svelte/icons/undo-2';
-	import Plus from '@lucide/svelte/icons/plus';
-	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import Sheet from '#lib/Sheet.svelte';
-	import RedLines from '#lib/food/RedLines.svelte';
-	import DishOptions from './DishOptions.svelte';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import { fmt, type Meal } from '#lib/food.js';
+	import MealRow from './MealRow.svelte';
+	import ScenarioBar from './ScenarioBar.svelte';
+	import { fmt } from '#lib/food.js';
 	import type { ProgramDay } from '#lib/health.js';
-	import { DAY_TYPE_LABEL, dishLines, SLOT_LABEL, type PlanDay, type PlanMealView, type SwapOption } from '#lib/plan.js';
+	import { DAY_TIP, DAY_TYPE_LABEL, timeText, type PlanDay } from '#lib/plan.js';
 
 	/**
-	 * Spec 014, step 3: the plan of the day — a dish for every meal. «Съел по плану» writes the dish's foods to
-	 * «Питание» in one tap; «Заменить» offers dishes of the same meal with about as many calories (one tap writes the
-	 * chosen one), or «Съел другое» — to «Питание», to write what it was; an eaten meal goes back to the plan by «↶».
+	 * Spec 015, steps 3–4: the plan of the day — a dish for every meal with its time (MealRow), the day type's line,
+	 * the day's scenario («Выход», «Ночная смена») in one tap; the week is one more tap away.
 	 */
 	interface Props {
 		plan: PlanDay;
@@ -26,40 +17,18 @@
 	}
 	let { plan, today, onday }: Props = $props();
 
-	let open = $state<Meal | null>(null);
-	let swapping = $state<PlanMealView | null>(null);
-	let options = $state<SwapOption[] | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 
-
-	async function act(body: Record<string, unknown>): Promise<boolean> {
-		if (busy) return false;
+	async function scenario(v: Record<string, unknown>) {
+		if (busy) return;
 		busy = true;
-		const r = await fetch('/api/program', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ today, ...body }) }).catch(() => undefined);
+		const r = await fetch('/api/program', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ today, action: 'scenario', ...v }) }).catch(() => undefined);
 		busy = false;
 		const j = await r?.json().catch(() => null);
-		if (!r?.ok) {
-			error = !r ? 'Не сохранилось: нет связи с сервером' : (j?.message ?? 'Не сохранилось');
-			return false;
-		}
+		if (!r?.ok) return void (error = !r ? 'Не сохранилось: нет связи с сервером' : (j?.message ?? 'Не сохранилось'));
 		error = null;
 		onday(j);
-		return true;
-	}
-
-	async function swap(m: PlanMealView) {
-		swapping = m;
-		options = null;
-		const r = await fetch(`/api/program?today=${today}&swaps=${m.slot}`).catch(() => undefined);
-		options = r?.ok ? await r.json() : [];
-	}
-	async function choose(o: SwapOption) {
-		if (swapping && (await act({ action: 'eat', slot: swapping.slot, code: o.dish.code }))) swapping = null;
-	}
-	/** «Съел другое»: the meal leaves the plan, «Питание» opens on it */
-	async function other(slot: Meal) {
-		if (await act({ action: 'other', slot })) goto(`/food?add=${slot}`);
 	}
 </script>
 
@@ -68,81 +37,19 @@
 		<h2 id="h-plan">План на сегодня</h2>
 		<a class="more" href="/program/week?from=program">Неделя<ChevronRight size={16} /></a>
 	</div>
-	<p class="muted small sub">{DAY_TYPE_LABEL[plan.type]} · ≈ {fmt(plan.planKcal)} ккал</p>
+	<p class="muted small sub">
+		{DAY_TYPE_LABEL[plan.type]} · ≈ {fmt(plan.planKcal)} ккал{plan.kitchenClose ? ` · кухня до ${timeText(plan.kitchenClose)}` : ''}
+	</p>
+	<p class="small tip">{DAY_TIP[plan.type]}</p>
+	<ScenarioBar scenario={plan.scenario} {busy} onset={scenario} />
 	{#if error}<p class="err small" role="alert">{error}</p>{/if}
 	<ul class="meals">
 		{#each plan.meals as m (m.slot)}
-			{@const done = m.status !== 'planned'}
-			<li class:done>
-				<div class="row">
-					<div class="what">
-						<span class="slot">{SLOT_LABEL[m.slot]}</span>
-						{#if m.status === 'swapped'}
-							<span class="name">Другое</span>
-							<span class="meta muted"><span>записано в «<a href="/food">Питании</a>»</span></span>
-						{:else if m.dish}
-							<button class="name dish" aria-expanded={open === m.slot} onclick={() => (open = open === m.slot ? null : m.slot)}
-								>{m.dish.name}<ChevronDown size={16} class={open === m.slot ? 'flip' : ''} /></button
-							>
-							<span class="meta muted"
-								>{#if m.status === 'eaten'}<CircleCheck size={14} />{m.fromCode ? 'съедено, замена' : 'съедено'} · {/if}<span class="num"
-									>{fmt(m.dish.n.kcal ?? 0)} ккал · {fmt(m.dish.n.p ?? 0)} г белка</span
-								>
-								<RedLines lines={dishLines(m.dish)} compact /></span
-							>
-						{:else}
-							<span class="name">Свободный приём</span>
-							<span class="meta muted">что угодно, <span class="num">до {fmt(plan.freeKcal)} ккал</span></span>
-						{/if}
-					</div>
-					<div class="acts">
-						{#if done}
-							<button class="icon" disabled={busy} onclick={() => act({ action: 'undo', slot: m.slot })} aria-label="Вернуть план: {SLOT_LABEL[m.slot]}" title="Вернуть план"
-								><Undo2 size={22} /></button
-							>
-						{:else}
-							<button class="icon" disabled={busy} onclick={() => swap(m)} aria-label="Заменить: {SLOT_LABEL[m.slot]}" title="Заменить"><ArrowLeftRight size={22} /></button>
-							{#if m.dish}
-								<button class="icon eat" disabled={busy} onclick={() => act({ action: 'eat', slot: m.slot })} aria-label="Съел по плану: {SLOT_LABEL[m.slot]}" title="Съел по плану"
-									><CircleCheck size={26} /></button
-								>
-							{:else}
-								<button class="icon eat" disabled={busy} onclick={() => other(m.slot)} aria-label="Записать в «Питании»: {SLOT_LABEL[m.slot]}" title="Записать в «Питании»"
-									><Plus size={24} /></button
-								>
-							{/if}
-						{/if}
-					</div>
-				</div>
-				{#if m.dish && open === m.slot && m.status !== 'swapped'}
-					<div class="items" transition:slide={{ duration: 150 }}>
-						<ul>
-							{#each m.dish.items as i (i.ref)}
-								<li><span>{i.name}<RedLines lines={i.lines} compact /></span><span class="num muted">{fmt(i.grams)} г</span></li>
-							{/each}
-						</ul>
-						{#if m.dish.note}<p class="muted small">{m.dish.note}</p>{/if}
-					</div>
-				{/if}
-			</li>
+			<li><MealRow meal={m} {plan} {today} {onday} /></li>
 		{/each}
 	</ul>
-	<p class="muted small">Записанное по плану можно поправить в «<a href="/food">Питании</a>», как любую запись.</p>
+	<p class="muted small foot">Записанное по плану можно поправить в «<a href="/food">Питании</a>», как любую запись.</p>
 </section>
-
-{#if swapping}
-	<Sheet title="Заменить: {SLOT_LABEL[swapping.slot].toLowerCase()}" onclose={() => (swapping = null)}>
-		{#if options === null}
-			<p class="muted center">Подбираю…</p>
-		{:else}
-			{#if options.length}
-				<p class="muted small">Тот же приём, примерно столько же калорий. Тап — съел это, запишется в «Питание».</p>
-				<DishOptions {options} {busy} onpick={choose} />
-			{/if}
-			<button class="other" disabled={busy} onclick={() => swapping && other(swapping.slot)}><Plus size={20} />Съел другое — записать в «Питании»</button>
-		{/if}
-	</Sheet>
-{/if}
 
 <style>
 	.card {
@@ -170,7 +77,11 @@
 		font-size: 14px;
 		text-decoration: none;
 	}
-	.sub {
+	.sub,
+	.tip {
+		margin: 0 0 4px;
+	}
+	.foot {
 		margin: 0;
 	}
 	.muted {
@@ -178,12 +89,6 @@
 	}
 	.small {
 		font-size: 13px;
-	}
-	.num {
-		font-variant-numeric: tabular-nums;
-	}
-	.center {
-		text-align: center;
 	}
 	.err {
 		font-weight: 600;
@@ -198,118 +103,5 @@
 	}
 	.meals > li + li {
 		border-top: 1px solid var(--line);
-	}
-	.row {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 8px 0;
-	}
-	.what {
-		flex: 1;
-		min-width: 0;
-		display: grid;
-		gap: 2px;
-	}
-	.slot {
-		font-size: 12px;
-		color: var(--muted);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.name {
-		font-weight: 600;
-		font-size: 16px;
-		text-align: left;
-	}
-	.dish {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		width: fit-content;
-		max-width: 100%;
-		padding: 0;
-		border: none;
-		background: none;
-		color: var(--text);
-		font: inherit;
-		font-weight: 600;
-		cursor: pointer;
-	}
-	.dish :global(svg) {
-		flex: none;
-		color: var(--muted);
-		transition: transform 0.15s;
-	}
-	.dish :global(svg.flip) {
-		transform: rotate(180deg);
-	}
-	.meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 4px;
-		font-size: 13px;
-	}
-	.done .name,
-	.done .dish {
-		color: var(--muted);
-	}
-	.acts {
-		display: flex;
-		flex: none;
-	}
-	.icon {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 44px;
-		height: 44px;
-		padding: 0;
-		border: none;
-		background: none;
-		color: var(--muted);
-		cursor: pointer;
-	}
-	.icon.eat {
-		color: var(--text);
-	}
-	.icon:disabled {
-		opacity: 0.4;
-	}
-	.items ul {
-		list-style: none;
-		margin: 0;
-		padding: 0 0 8px;
-		font-size: 14px;
-	}
-	.items li {
-		display: flex;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 3px 0;
-	}
-	.items li > span:first-child {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-	}
-	.items p {
-		margin: 0 0 8px;
-	}
-	.other {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		width: 100%;
-		min-height: 48px;
-		margin: 4px 0 0;
-		border: 1px dashed var(--line);
-		border-radius: 12px;
-		background: none;
-		color: var(--text);
-		font: inherit;
-		cursor: pointer;
 	}
 </style>

@@ -35,6 +35,7 @@ import { bodyWeights, customFoods, foodFavorites, foodLog, foodProfile } from '.
 import { InputError } from '../settings.js';
 import { catalogFood, everyday, norm, searchCatalog } from './catalog.js';
 import { adviceOf, type AdviceInput } from './advice.js';
+import { kitchenCloseOf } from './scenario.js';
 import { linesReader } from './lines.js';
 
 const nutrientsOf = (r: Record<string, unknown>): Nutrients => Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, (r[k] as number | null) ?? null])) as Nutrients;
@@ -251,7 +252,7 @@ export function entriesOf(db: Db, date: DateStr): Entry[] {
 		.where(eq(foodLog.date, date))
 		.orderBy(asc(foodLog.id))
 		.all()
-		.map(({ createdAt: _, ...e }) => ({ ...e, tags: entryTags(db, e, kinds), lines: lines(e.ref, e.name) }));
+		.map(({ createdAt, ...e }) => ({ ...e, tags: entryTags(db, e, kinds), lines: lines(e.ref, e.name), at: createdAt }));
 }
 
 /** the foods eaten in the last 90 days, the most frequent first, each as it was eaten last */
@@ -476,7 +477,8 @@ export function dayData(db: Db, date: DateStr, today: DateStr, hour: number | nu
 		quick: quickFoods(),
 		custom: customList(db),
 		advice: hour !== null && date === today ? adviceOf(db, adviceInput(db, date, today, hour, entries, recent), 'now', 3) : null,
-		week: weekOf(db, date)
+		week: weekOf(db, date),
+		kitchenClose: kitchenCloseOf(db, date)
 	};
 }
 

@@ -593,3 +593,15 @@ export const planWeeks = sqliteTable('plan_weeks', {
 	seed: integer('seed').notNull().default(0),
 	generatedAt: createdAt()
 });
+
+/**
+ * Spec 015, step 4: a day's scenario of the program — «Выход» (a place, the meal it takes) or «Ночная смена». The
+ * plan of the day and of the next meal follows it when read; nothing of the week is rewritten.
+ */
+export const planDays = sqliteTable('plan_days', {
+	date: text('date').primaryKey(),
+	scenario: text('scenario', { enum: ['outing', 'night'] }).notNull(),
+	place: text('place', { enum: ['bath', 'pizza', 'restaurant', 'guests'] }),
+	slot: text('slot', { enum: ['lunch', 'dinner'] }),
+	updatedAt: createdAt()
+});

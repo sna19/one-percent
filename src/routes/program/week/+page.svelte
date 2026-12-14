@@ -11,10 +11,11 @@
 	import Sheet from '#lib/Sheet.svelte';
 	import RedLines from '#lib/food/RedLines.svelte';
 	import DishOptions from '#lib/program/DishOptions.svelte';
+	import ScenarioBar from '#lib/program/ScenarioBar.svelte';
 	import { backFrom } from '#lib/back.js';
 	import { addDays, isDateStr, todayStr, weekStart, type DateStr } from '#lib/dates.js';
 	import { fmt, type Meal } from '#lib/food.js';
-	import { DAY_TYPE_LABEL, dishLines, SLOT_LABEL, WEEKDAY_SHORT, type PlanMealView, type SwapOption, type WeekView } from '#lib/plan.js';
+	import { DAY_TYPE_LABEL, dishLines, OUTING_PLACES, SLOT_LABEL, WEEKDAY_SHORT, type PlanMealView, type SwapOption, type WeekView } from '#lib/plan.js';
 
 	/**
 	 * Spec 015, step 4: the week of the program's plan. The generator fills it by the type of each day and the rules of
@@ -76,6 +77,10 @@
 	const dayText = (d: DateStr) => fmtDay.format(new Date(`${d}T00:00:00Z`));
 	const wd = (d: DateStr) => WEEKDAY_SHORT[new Date(`${d}T00:00:00Z`).getUTCDay()];
 	const range = $derived(`${dayText(start)} — ${dayText(addDays(start, 6))}`);
+	const placeOf = (p: string | null | undefined) => {
+		const l = OUTING_PLACES.find((x) => x.key === p)?.label;
+		return l ? `: ${l}` : '';
+	};
 	const STATUS: Partial<Record<PlanMealView['status'], string>> = { eaten: 'съедено', swapped: 'съедено другое' };
 </script>
 
@@ -113,7 +118,7 @@
 		{#each data.days as d (d.date)}
 			<section class="card day" class:today={d.date === today} aria-label="{wd(d.date)}, {dayText(d.date)}">
 				<div class="head">
-					<h2>{wd(d.date)}, {dayText(d.date)}{#if d.date === today}<span class="now"> · сегодня</span>{/if}</h2>
+					<h2>{wd(d.date)}, {dayText(d.date)}{#if d.date === today}<span class="now">{' · сегодня'}</span>{/if}</h2>
 					<span class="muted small num">{DAY_TYPE_LABEL[d.type]} · ≈ {fmt(d.planKcal)} ккал</span>
 				</div>
 				<ul class="meals">
@@ -123,13 +128,14 @@
 							<button class="meal" disabled={!open || !m.dish} onclick={() => pick(d.date, m)}>
 								<span class="slot">{SLOT_LABEL[m.slot]}</span>
 								<span class="name"
-									>{m.dish ? m.dish.name : 'Свободный приём'}{#if m.pinned}<Pin size={14} aria-label="закреплено" />{/if}{#if m.dish}<RedLines lines={dishLines(m.dish)} compact />{/if}</span
+									>{m.dish ? m.dish.name : m.note === 'outing' ? `Выход${placeOf(d.scenario?.place)}` : 'Свободный приём'}{#if m.pinned}<Pin size={14} aria-label="закреплено" />{/if}{#if m.dish}<RedLines lines={dishLines(m.dish)} compact />{/if}</span
 								>
 								<span class="kcal muted num">{#if !open}{STATUS[m.status]}{:else if m.dish}{fmt(m.dish.n.kcal ?? 0)}{:else}до {fmt(d.freeKcal)}{/if}</span>
 							</button>
 						</li>
 					{/each}
 				</ul>
+				<ScenarioBar scenario={d.scenario} {busy} tips={false} onset={(v) => post({ action: 'scenario', ...v, date: d.date })} />
 			</section>
 		{/each}
 	{:else if !error}

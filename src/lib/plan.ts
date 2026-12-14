@@ -15,6 +15,66 @@ export const DAY_TYPE_LABEL: Record<DayType, string> = { office: 'Офис', hom
 
 export type MealStatus = 'planned' | 'eaten' | 'swapped' | 'skipped';
 
+/** what a day's scenario did to a meal: «Выход» took it, the night shift chose it, the meal after is lighter */
+export type MealNote = 'outing' | 'night' | 'light';
+
+/** a day's scenario (step 4): «Выход» — a place and the meal it takes; «Ночная смена» */
+export type Scenario = 'outing' | 'night';
+export type OutingPlace = 'bath' | 'pizza' | 'restaurant' | 'guests';
+export interface DayScenario {
+	kind: Scenario;
+	place: OutingPlace | null;
+	/** the meal «Выход» takes */
+	slot: 'lunch' | 'dinner';
+}
+
+/** Spec 015, «Сценарии дня» — what to choose at a place: general texts, nothing personal */
+export const OUTING_PLACES: { key: OutingPlace; label: string; tips: string[] }[] = [
+	{
+		key: 'bath',
+		label: 'Баня',
+		tips: [
+			'Дома перед баней — белок и овощи; с собой — овощи и фрукты.',
+			'Солёная рыба — красная линия.',
+			'Ни капли алкоголя до парилки и в ней: вместе с жаром это опасно для давления.',
+			'Пиво — не больше 0,33 л и только после бани.',
+			'Воду — каждый час.'
+		]
+	},
+	{
+		key: 'pizza',
+		label: 'Пицца',
+		tips: ['Сначала большой салат.', 'Потом 2 куска тонкой овощной пиццы.', 'Без чесночного хлеба и двойного сыра.', 'Если место можно выбрать — гриль с рыбой или курицей.']
+	},
+	{
+		key: 'restaurant',
+		label: 'Ресторан',
+		tips: ['Рыба или курица на гриле с овощами.', 'Соус отдельно, корзинку с хлебом не трогать.', 'Десерт — один на двоих или фрукты.']
+	},
+	{
+		key: 'guests',
+		label: 'Гости',
+		tips: ['Начать с салата.', 'Одна тарелка: белок и овощи.', 'На десерт — фрукты.', 'После еды — встать из-за стола.']
+	}
+];
+export const isOutingPlace = (v: unknown): v is OutingPlace => OUTING_PLACES.some((p) => p.key === v);
+
+export const NIGHT_TIPS = [
+	'Плотный ужин: белок и бобовые.',
+	'С собой — два перекуса: йогурт, фрукт, несолёные орехи.',
+	'Без энергетиков и фастфуда.',
+	'Кофе — только в первой половине смены.',
+	'Кухня этой ночью не закрывается.',
+	'После смены — лёгкий завтрак и сон.'
+];
+
+/** the day type's one line (Spec 015, «Сценарии дня») */
+export const DAY_TIP: Record<DayType, string> = {
+	office: 'Обед по правилу тарелки: половина — овощи, соус отдельно, хлеба нет. Сок — нет: вода, чай, кофе. Ужин — без соли: в столовой еда солёная.',
+	home: 'Еда по часам; на рабочем месте еды нет, перекус разложен заранее. После обеда — 10 минут ходьбы.',
+	weekend: 'Завтрак — в течение часа после подъёма. За семейным столом: сначала салат, одна тарелка, без добавки.'
+};
+
 export interface DishItemView {
 	ref: string;
 	name: string;
@@ -43,6 +103,10 @@ export interface PlanMealView {
 	fromCode: string | null;
 	/** chosen by the owner in «Неделя»: the generator keeps it */
 	pinned: boolean;
+	/** the meal's time by the registry, 'HH:MM' */
+	time: string;
+	/** a scenario changed the meal */
+	note: MealNote | null;
 }
 
 export interface PlanDay {
@@ -51,8 +115,11 @@ export interface PlanDay {
 	meals: PlanMealView[];
 	/** the plan's sum: what was eaten by the plan and what is still planned */
 	planKcal: number;
-	/** the free meal's limit, kcal */
+	/** the free meal's limit, kcal (an outing counts as much) */
 	freeKcal: number;
+	scenario: DayScenario | null;
+	/** 'HH:MM' from which the kitchen is closed; null on a night shift */
+	kitchenClose: string | null;
 }
 
 /** the red lines of a dish: of its foods, once each */
@@ -73,6 +140,9 @@ export interface WeekView {
 	/** the dishes' calories of a day plus this reserve are held within the registry's range */
 	reserve: number;
 }
+
+/** '08:00' → '8:00' */
+export const timeText = (t: string) => t.replace(/^0(?=\d:)/, '');
 
 export const WEEKDAY_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { openDb } from '../db.js';
 import { writeSetting } from '../appSettings.js';
 import { DISHES, WEEK_TEMPLATE } from './dishes.js';
-import { eatPlanned, genDishes, planDay, regenWeek, setPlanned, weekView } from './plan.js';
+import { eatPlanned, genDishes, planDay, regenWeek, setPlanned, undoMeal, weekView } from './plan.js';
+import { setScenario } from './scenario.js';
 import { candidates } from './week.js';
 
 // 2026-03-08 is a Sunday: the week of 8–14 March; the next one starts on the 15th
@@ -82,4 +83,59 @@ describe('the generator of the week', () => {
 		expect(w.warnings.some((t) => t.startsWith('Вс: ≈')), w.warnings.join(' / ')).toBe(true);
 		expect(w.days.every((d) => d.meals.length === 4)).toBe(true);
 	});
+});
+
+describe('the day\'s scenarios', () => {
+	it('«Выход» takes its meal and makes the next one the lightest; off — the plan is back as it was', () => {
+		const { db } = openDb(':memory:');
+		const before = codes(db, WED);
+		setScenario(db, WED, { kind: 'outing', place: 'restaurant', slot: 'lunch' });
+		const d = planDay(db, WED);
+		expect(d.scenario).toEqual({ kind: 'outing', place: 'restaurant', slot: 'lunch' });
+		expect(d.meals[1]).toMatchObject({ dish: null, note: 'outing' });
+		const lightest = Math.min(...genDishes().filter((x) => x.slot === 'snack' && !x.night).map((x) => x.kcal));
+		expect(d.meals[2]).toMatchObject({ note: 'light' });
+		expect(d.meals[2].dish!.n.kcal).toBe(lightest);
+		setScenario(db, WED, { kind: 'outing', slot: 'dinner' });
+		expect(planDay(db, WED).scenario).toEqual({ kind: 'outing', place: 'restaurant', slot: 'dinner' });
+		expect(planDay(db, '2026-03-12').meals[0].note).toBe('light');
+		setScenario(db, WED, { kind: null });
+		expect(codes(db, WED)).toEqual(before);
+		expect(planDay(db, '2026-03-12').meals[0].note).toBeNull();
+	});
+
+	it('«Ночная смена»: a dinner with legumes, the snacks for the shift, no kitchen closing, a light breakfast after', () => {
+		const { db } = openDb(':memory:');
+		expect(planDay(db, WED).kitchenClose).toBe('20:00');
+		const gen = codes(db, WED)[3];
+		setScenario(db, WED, { kind: 'night' });
+		const d = planDay(db, WED);
+		expect(d.kitchenClose).toBeNull();
+		expect(genDishes().find((x) => x.code === d.meals[3].dish!.code)!.tags).toContain('legume');
+		expect(d.meals[2].dish!.code).toBe('Н1');
+		expect(planDay(db, '2026-03-12').meals[0].note).toBe('light');
+		// eaten by the night's plan, then the shift is off: the week's dish comes back with «Вернуть план»
+		eatPlanned(db, WED, 'dinner');
+		expect(planDay(db, WED).meals[3]).toMatchObject({ status: 'eaten', fromCode: null });
+		setScenario(db, WED, { kind: null });
+		undoMeal(db, WED, 'dinner');
+		expect(planDay(db, WED).meals[3]).toMatchObject({ status: 'planned', dish: { code: gen } });
+		expect(() => setScenario(db, WED, { kind: 'party' })).toThrow();
+		expect(() => setScenario(db, WED, { kind: 'outing', place: 'bar' })).toThrow();
+	});
+
+	it('the meals\' times come from the registry', () => {
+		const { db } = openDb(':memory:');
+		expect(planDay(db, WED).meals.map((m) => m.time)).toEqual(['08:00', '12:30', '15:30', '19:00']);
+		writeSetting(db, 'food.time_lunch', '12:00');
+		expect(planDay(db, WED).meals[1].time).toBe('12:00');
+	});
+});
+
+it('a scenario does not raise the week\'s warnings: the rules hold the week\'s own dishes', () => {
+	const { db } = openDb(':memory:');
+	expect(weekView(db, SUN, SUN).warnings).toEqual([]);
+	setScenario(db, WED, { kind: 'outing', place: 'pizza', slot: 'dinner' });
+	setScenario(db, '2026-03-12', { kind: 'night' });
+	expect(weekView(db, SUN, SUN).warnings).toEqual([]);
 });

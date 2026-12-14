@@ -75,6 +75,19 @@ export const SETTINGS: Setting[] = [
 			'Сколько держится строка внизу после отметки практики («+20 мин · Итальянский» с майлстоном). 2,5 секунды хватает прочитать и не мешает следующей отметке. «Выкл» — отметка без вспышки; отменить её можно, сняв галочку.'
 	},
 	{
+		key: 'today.next_meal',
+		group: 'today',
+		type: 'choice',
+		title: 'Карточка «Следующий приём»',
+		default: 'home',
+		options: [
+			{ value: 'off', label: 'выкл' },
+			{ value: 'home', label: 'дома' },
+			{ value: 'all', label: 'всегда' }
+		],
+		help: 'Карточка программы питания на «Сегодня»: «Следующий приём: 12:30 — блюдо» с «Съел по плану» и «Заменить». По умолчанию — в дни работы из дома: там еда по часам — главная защита от перекусов. «Всегда» — каждый день.'
+	},
+	{
 		key: 'today.layout',
 		group: 'today',
 		type: 'choice',
@@ -338,17 +351,6 @@ export const SETTINGS: Setting[] = [
 		help: 'Рыба дважды в неделю — омега-3 для сердца и сосудов и белок без насыщенного жира.'
 	},
 	{
-		key: 'food.week_red_meat',
-		group: 'food',
-		type: 'int',
-		title: 'Красное мясо в неделю: не больше',
-		default: 1,
-		min: 0,
-		max: 7,
-		unit: 'раз',
-		help: 'Красное мясо — насыщенные жиры и мочевая кислота. В библиотеке блюд его сейчас нет; правило — на случай новых блюд.'
-	},
-	{
 		key: 'food.week_repeat',
 		group: 'food',
 		type: 'int',
@@ -358,6 +360,51 @@ export const SETTINGS: Setting[] = [
 		max: 7,
 		unit: 'раз',
 		help: 'Разнообразие: одно и то же блюдо больше двух раз за неделю приедается, и план бросают. Перекусов в библиотеке шесть на семь дней — один повторится.'
+	},
+	{
+		key: 'food.time_breakfast',
+		group: 'food',
+		type: 'choice',
+		title: 'Завтрак',
+		default: '08:00',
+		options: [{ value: '06:00', label: '6:00' }, { value: '06:30', label: '6:30' }, { value: '07:00', label: '7:00' }, { value: '07:30', label: '7:30' }, { value: '08:00', label: '8:00' }, { value: '08:30', label: '8:30' }, { value: '09:00', label: '9:00' }, { value: '09:30', label: '9:30' }, { value: '10:00', label: '10:00' }],
+		help: 'Время приёмов по плану: с ним карточка «Следующий приём» на «Сегодня» знает, какой приём следующий. В день работы из дома еда по часам — главная защита от перекусов у рабочего места.'
+	},
+	{
+		key: 'food.time_lunch',
+		group: 'food',
+		type: 'choice',
+		title: 'Обед',
+		default: '12:30',
+		options: [{ value: '11:00', label: '11:00' }, { value: '11:30', label: '11:30' }, { value: '12:00', label: '12:00' }, { value: '12:30', label: '12:30' }, { value: '13:00', label: '13:00' }, { value: '13:30', label: '13:30' }, { value: '14:00', label: '14:00' }, { value: '14:30', label: '14:30' }],
+		help: 'Время обеда в плане. В офисе обед обычно раньше — около 12:00; карточка показывает время как ориентир.'
+	},
+	{
+		key: 'food.time_snack',
+		group: 'food',
+		type: 'choice',
+		title: 'Перекус',
+		default: '15:30',
+		options: [{ value: '14:00', label: '14:00' }, { value: '14:30', label: '14:30' }, { value: '15:00', label: '15:00' }, { value: '15:30', label: '15:30' }, { value: '16:00', label: '16:00' }, { value: '16:30', label: '16:30' }, { value: '17:00', label: '17:00' }, { value: '17:30', label: '17:30' }],
+		help: 'Перекус разложен заранее и съедается в своё время, а не «по ходу» работы.'
+	},
+	{
+		key: 'food.time_dinner',
+		group: 'food',
+		type: 'choice',
+		title: 'Ужин',
+		default: '19:00',
+		options: [{ value: '17:00', label: '17:00' }, { value: '17:30', label: '17:30' }, { value: '18:00', label: '18:00' }, { value: '18:30', label: '18:30' }, { value: '19:00', label: '19:00' }, { value: '19:30', label: '19:30' }, { value: '20:00', label: '20:00' }, { value: '20:30', label: '20:30' }],
+		help: 'Ужин — до закрытия кухни. В ночную смену плотный ужин в это время — главный приём перед сменой.'
+	},
+	{
+		key: 'food.kitchen_close',
+		group: 'food',
+		type: 'choice',
+		title: 'Кухня закрыта с',
+		default: '20:00',
+		options: [{ value: '18:30', label: '18:30' }, { value: '19:00', label: '19:00' }, { value: '19:30', label: '19:30' }, { value: '20:00', label: '20:00' }, { value: '20:30', label: '20:30' }, { value: '21:00', label: '21:00' }, { value: '21:30', label: '21:30' }],
+		help: 'Вечерняя еда — главный триггер. После этого времени — вода, газированная вода с лимоном, чай без солодки. Запись в «Питании», сделанная позже, получает тихую пометку «после кухни» — без упрёка. В ночную смену правило не действует.'
 	},
 	{
 		key: 'food.bread',
@@ -477,6 +524,12 @@ export function merge(stored: Record<string, string>): Values {
 	}
 	return v;
 }
+
+/** a choice of the registry as its value ('08:00', 'home') */
+export const str = (v: Values, key: string): string => {
+	const x = v[key];
+	return typeof x === 'string' ? x : String(SETTING[key].default);
+};
 
 export const num = (v: Values, key: string): number => {
 	const x = v[key];

@@ -68,6 +68,7 @@
 	import { appNum, appSettings, setAppSettings } from '#lib/appSettings.svelte.js';
 	import { buildTree } from '#lib/tree.js';
 	import GoalImage from '#lib/GoalImage.svelte';
+	import NextMeal from '#lib/program/NextMeal.svelte';
 	import ChartNoAxesColumn from '@lucide/svelte/icons/chart-no-axes-column';
 	import MilestoneCheck from '#lib/milestone/MilestoneCheck.svelte';
 	import { amountLabel, budgetLabel, remaining, todayAdds } from '#lib/milestones.js';
@@ -981,6 +982,8 @@
 		{#if reorder}
 			<div class="reorder-hint"><span>Перетаскивайте карточки за ≡</span><button onclick={() => (reorder = false)}>Готово</button></div>
 		{/if}
+		<!-- Spec 015, step 4: the program's next meal, on the day itself -->
+		{#if viewDay === today && !reorder}<NextMeal {today} />{/if}
 	{:else if tab === 'deeds'}
 		<!-- 8.12.2026: deeds — a section of their own, apart from the skills -->
 		<TopBar help="deeds" onAdd={() => capture.show()}

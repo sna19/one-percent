@@ -1,9 +1,9 @@
 import { and, count, eq, gte, inArray, lte } from 'drizzle-orm';
-import { weekDays, weekStart, type DateStr } from '../../dates.js';
+import { addDays, weekDays, weekStart, type DateStr } from '../../dates.js';
 import { isMeal, NUTRIENT_KEYS, scale, sum, type Meal, type Nutrients } from '../../food.js';
-import { DAY_SLOTS, type DayType, type DishView, type PlanDay, type PlanMealView, type SwapOption, type WeekView } from '../../plan.js';
+import { DAY_SLOTS, type DayScenario, type DayType, type DishView, type MealNote, type PlanDay, type PlanMealView, type SwapOption, type WeekView } from '../../plan.js';
 import { LINE } from '../../redlines.js';
-import { setting } from '../appSettings.js';
+import { setting, settingStr } from '../appSettings.js';
 import type { Db } from '../db.js';
 import { foodLog, planMeals, planWeeks } from '../schema.js';
 import { InputError } from '../settings.js';
@@ -12,6 +12,7 @@ import { addEntry } from './diary.js';
 import { DAY_TYPES, DISHES, ITEM_NAME, WEEK_TEMPLATE, type DishSeed } from './dishes.js';
 import { linesReader } from './lines.js';
 import { candidates, generate, weekWarnings, type Cell, type GenDish, type WeekRules } from './week.js';
+import { dayScenario, kitchenCloseOf } from './scenario.js';
 
 /**
  * Spec 014, steps 3–4: the dishes and the program's days. A dish is resolved once against the catalog (its nutrients
@@ -80,7 +81,7 @@ export function weekRules(db: Db): WeekRules {
 	return {
 		legumes: setting(db, 'food.week_legumes'),
 		fish: setting(db, 'food.week_fish'),
-		redMeat: setting(db, 'food.week_red_meat'),
+		redMeat: setting(db, 'food.red_meat'),
 		repeat: setting(db, 'food.week_repeat'),
 		dayMin: setting(db, 'food.day_kcal_min'),
 		dayMax: setting(db, 'food.day_kcal_max'),
@@ -156,25 +157,75 @@ export function regenWeek(db: Db, date: DateStr, today: DateStr) {
 	});
 }
 
+const NEXT: Partial<Record<Meal, Meal>> = { breakfast: 'lunch', lunch: 'snack', snack: 'dinner' };
+
+/**
+ * What a scenario does to a planned meal, read with the day (nothing stored): «Выход» takes its meal (a free meal at
+ * the place), the meal after it is the lightest of its slot; a night shift takes the most protein of the dinners with
+ * legumes and the snacks for the shift, and the breakfast after it is light. A pinned dish is not made lighter.
+ */
+function overlay(type: DayType, slot: Meal, code: string | null, pinned: boolean, sc: DayScenario | null, prev: DayScenario | null): { code: string | null; note: MealNote | null } {
+	if (sc?.kind === 'outing' && sc.slot === slot) return { code: null, note: 'outing' };
+	const all = genDishes();
+	if (sc?.kind === 'night' && slot === 'dinner') {
+		const d = candidates(all, type, 'dinner')
+			.filter((x) => x.tags.includes('legume'))
+			.sort((a, b) => (resolvedDishes().get(b.code)!.n.p ?? 0) - (resolvedDishes().get(a.code)!.n.p ?? 0))[0];
+		if (d) return { code: d.code, note: 'night' };
+	}
+	if (sc?.kind === 'night' && slot === 'snack') {
+		const d = all.find((x) => x.night && x.slot === 'snack');
+		if (d) return { code: d.code, note: 'night' };
+	}
+	const after = (sc?.kind === 'outing' && NEXT[sc.slot] === slot) || (slot === 'breakfast' && (prev?.kind === 'night' || (prev?.kind === 'outing' && prev.slot === 'dinner')));
+	if (after && !pinned && code) {
+		const d = candidates(all, type, slot).sort((a, b) => a.kcal - b.kcal)[0];
+		if (d) return { code: d.code, note: 'light' };
+	}
+	return { code, note: null };
+}
+
 export function planDay(db: Db, date: DateStr, today: DateStr = date): PlanDay {
 	ensureWeek(db, date, today);
 	const lines = linesReader(db);
 	const rows = db.select().from(planMeals).where(eq(planMeals.date, date)).all();
 	const freeKcal = setting(db, 'food.free_meal');
+	const type = dayTypeOf(date);
+	const sc = dayScenario(db, date);
+	const prev = dayScenario(db, addDays(date, -1));
 	const meals: PlanMealView[] = DAY_SLOTS.map((slot) => {
 		const row = rows.find((r) => r.slot === slot);
-		const code = row ? row.dish : templateOf(date, slot);
-		return { slot, dish: code ? dishView(code, lines) : null, status: row?.status ?? 'planned', fromCode: row?.fromDish ?? null, pinned: row?.pinned ?? false };
+		const stored = row ? row.dish : templateOf(date, slot);
+		const pinned = row?.pinned ?? false;
+		const status = row?.status ?? 'planned';
+		// the plan's dish of an eaten meal is in from_dish when another was eaten
+		const o = overlay(type, slot, status === 'planned' ? stored : (row?.fromDish ?? stored), pinned, sc, prev);
+		const code = status === 'planned' ? o.code : stored;
+		// eaten instead of the plan: against what the plan showed then, the scenario's dish included
+		const fromCode = row?.fromDish && row.dish !== o.code ? row.fromDish : null;
+		return {
+			slot,
+			dish: code ? dishView(code, lines) : null,
+			status,
+			fromCode,
+			pinned,
+			time: settingStr(db, `food.time_${slot}`),
+			note: status === 'planned' ? o.note : null
+		};
 	});
 	const planKcal = Math.round(meals.reduce((n, m) => n + (m.dish ? (m.dish.n.kcal ?? 0) : freeKcal), 0));
-	return { date, type: dayTypeOf(date), meals, planKcal, freeKcal };
+	return { date, type, meals, planKcal, freeKcal, scenario: sc, kitchenClose: kitchenCloseOf(db, date) };
 }
 
-/** the week: its days and the rules it misses, in words */
+/** the week: its days and the rules its dishes miss, in words */
 export function weekView(db: Db, date: DateStr, today: DateStr): WeekView {
 	const start = weekStart(date);
 	const days = weekDays(start).map((d) => planDay(db, d, today));
-	const cells: Cell[] = days.flatMap((d) => d.meals.map((m) => ({ date: d.date, type: d.type, slot: m.slot, code: m.dish?.code ?? null, fixed: true })));
+	// the rules hold the week's own dishes (or what was eaten): a scenario's day is not a failure (Spec 015)
+	const rows = weekRows(db, start);
+	const cells: Cell[] = days.flatMap((d) =>
+		d.meals.map((m) => ({ date: d.date, type: d.type, slot: m.slot, code: rows.find((r) => r.date === d.date && r.slot === m.slot)?.dish ?? null, fixed: true }))
+	);
 	const rules = weekRules(db);
 	return { start, days, warnings: weekWarnings(cells, genDishes(), rules, today), reserve: rules.reserve };
 }
@@ -239,7 +290,8 @@ export function eatPlanned(db: Db, date: DateStr, slot: unknown, code?: unknown)
 	if (!dishCode) throw new InputError('Свободный приём: запишите, что съели, в «Питании»');
 	const r = resolvedDishes().get(dishCode);
 	if (!r || r.seed.slot !== s) throw new InputError('Это блюдо другого приёма');
-	const planned = meal.dish?.code ?? null;
+	// the week's dish stays in from_dish, so «Вернуть план» brings it back (a scenario's dish is read, not stored)
+	const planned = rowOf(db, date, s)?.dish ?? meal.dish?.code ?? null;
 	return db.transaction(() => {
 		const ids = r.items.map((i) => addEntry(db, { date, meal: s, ref: i.ref, amount: i.grams, portion: '' }));
 		put(db, date, s, { dish: dishCode, status: 'eaten', fromDish: dishCode !== planned ? planned : null, entryIds: ids, pinned: meal.pinned });
@@ -251,7 +303,8 @@ export function eatPlanned(db: Db, date: DateStr, slot: unknown, code?: unknown)
 export function ateOther(db: Db, date: DateStr, slot: unknown) {
 	const { meal, slot: s } = mealOf(db, date, slot);
 	if (meal.status === 'eaten') throw new InputError('Этот приём уже записан по плану — сначала отмените');
-	put(db, date, s, { dish: meal.dish?.code ?? null, status: 'swapped', fromDish: null, entryIds: [], pinned: meal.pinned });
+	const stored = rowOf(db, date, s);
+	put(db, date, s, { dish: stored ? stored.dish : (meal.dish?.code ?? null), status: 'swapped', fromDish: null, entryIds: [], pinned: meal.pinned });
 }
 
 /** back to the plan: the entries «Съел по плану» wrote leave the journal (those still there), the planned dish is back */
@@ -275,7 +328,7 @@ export function undoMeal(db: Db, date: DateStr, slot: unknown) {
 export function setPlanned(db: Db, date: DateStr, slot: unknown, code: unknown) {
 	const { day, meal, slot: s } = mealOf(db, date, slot);
 	if (meal.status !== 'planned') throw new InputError('Этот приём уже отмечен');
-	if (code === null) return void put(db, date, s, { dish: meal.dish?.code ?? null, status: 'planned', fromDish: null, entryIds: [], pinned: false });
+	if (code === null) return void put(db, date, s, { dish: rowOf(db, date, s)?.dish ?? meal.dish?.code ?? null, status: 'planned', fromDish: null, entryIds: [], pinned: false });
 	if (typeof code !== 'string' || !candidates(genDishes(), day.type, s).some((d) => d.code === code)) throw new InputError('Это блюдо не подходит этому приёму');
 	put(db, date, s, { dish: code, status: 'planned', fromDish: null, entryIds: [], pinned: true });
 }

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { merge, num, parseValue, SETTING, type Values } from '../registry.js';
+import { merge, num, str, parseValue, SETTING, type Values } from '../registry.js';
 import type { Db } from './db.js';
 import { appSettings } from './schema.js';
 import { InputError } from './settings.js';
@@ -11,6 +11,8 @@ export function readSettings(db: Db): Values {
 }
 
 export const setting = (db: Db, key: string) => num(readSettings(db), key);
+/** a choice of the registry */
+export const settingStr = (db: Db, key: string) => str(readSettings(db), key);
 
 /** Sets a value (validated against its range) or, with `reset`, goes back to the default. */
 export function writeSetting(db: Db, key: string, value: unknown, reset = false) {
