@@ -225,6 +225,13 @@
       "when": 1797204977837,
       "tag": "0031_food_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797283074377,
+      "tag": "0032_memory_words",
+      "breakpoints": true
     }
   ]
 }

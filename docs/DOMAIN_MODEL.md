@@ -26,6 +26,8 @@
 | Веха (веса) | milestone |
 | Норма и факт | norms vs fact (`normRows`) |
 | Тег продукта | FoodTag |
+| Память | Memory (`/memory`) |
+| Забытое слово | MemoryWord |
 | Красная линия | RedLine (group A–D) |
 | По лимиту (линия D) | limit line |
 
@@ -79,6 +81,8 @@ state: `planned | done | replaced`, replaced_activity_type?, note.
 **HealthProfile** (Spec 014/015, шаг 1) — одна строка: milestones (кг, JSON), med_flags и condition_flags (ключи из `src/lib/health.ts`: что включает напоминания у продуктов), next_lab_date. Личное: только в БД, вводится на экране «Профиль здоровья».
 
 **FoodTag / RedLine** (Spec 014/015, шаг 2) — тег продукта находится по названию и группе (`tagsByName`), рука владельца — `food_tags` (ref, tag, on). Красная линия — тег с группой A–D, причиной и, для D, ключом лимита в реестре; A и B видны по флагам HealthProfile. Напоминает, не запрещает.
+
+**MemoryWord** (Spec 016) — date, text (что хотел сказать), lang (he / en / ru — где не пришло слово), situation (встреча, разговор, чтение, письмо), he / en / ru (найденное слово), phrase (фраза из жизни), found_at. Найденное — будущая карточка повторения.
 
 **LabResult** (Spec 014/015) — date, code (каталог `LABS`), value, unit (единица каталога на момент записи). Показывается последнее значение и прошлое; ничего медицинского по ним не считается.
 

@@ -544,3 +544,21 @@ export const foodTags = sqliteTable(
 	},
 	(t) => [primaryKey({ columns: [t.ref, t.tag] })]
 );
+
+/**
+ * «Память» (owner 14.12.2026): a word that did not come — what was meant, in which language, where; later the word
+ * found in Hebrew, English and Russian and a phrase from his own life. Found, it becomes a card to repeat.
+ */
+export const memoryWords = sqliteTable('memory_words', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	date: text('date').notNull(),
+	text: text('text').notNull(),
+	lang: text('lang', { enum: ['he', 'en', 'ru'] }).notNull(),
+	situation: text('situation'),
+	he: text('he'),
+	en: text('en'),
+	ru: text('ru'),
+	phrase: text('phrase'),
+	foundAt: text('found_at'),
+	createdAt: createdAt()
+});

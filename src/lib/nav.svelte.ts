@@ -8,6 +8,7 @@ import LinkIcon from '@lucide/svelte/icons/link';
 import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 import Utensils from '@lucide/svelte/icons/utensils';
 import Salad from '@lucide/svelte/icons/salad';
+import Brain from '@lucide/svelte/icons/brain';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import type { DateStr } from './dates.js';
 
@@ -17,7 +18,7 @@ import type { DateStr } from './dates.js';
  * a second tap on the active tab goes to its root. The memory lives in this module: it survives moving
  * between screens, not a reload — a cold start opens on «Сегодня» as before (Spec 004).
  */
-export type Tab = 'inbox' | 'today' | 'deeds' | 'week' | 'goals' | 'links' | 'pressure' | 'food' | 'program' | 'settings';
+export type Tab = 'inbox' | 'today' | 'deeds' | 'week' | 'goals' | 'links' | 'pressure' | 'food' | 'program' | 'memory' | 'settings';
 
 export const ROOT: Record<Tab, string> = {
 	inbox: '/?tab=inbox',
@@ -29,6 +30,7 @@ export const ROOT: Record<Tab, string> = {
 	pressure: '/pressure',
 	food: '/food',
 	program: '/program',
+	memory: '/memory',
 	settings: '/settings'
 };
 const isTab = (t: string | null): t is Tab => !!t && t in ROOT;
@@ -55,6 +57,8 @@ export const NAV_ITEMS: NavItem[] = [
 	{ tab: 'food', label: 'Питание', icon: Utensils },
 	// Spec 014, owner 13.12.2026: «будет новая иконка в 1%, но интегрирована с калориями и весом»
 	{ tab: 'program', label: 'Программа', icon: Salad },
+	// owner 14.12.2026: «в 1% разработаем эти аппликации и я смогу тренировать мою память»
+	{ tab: 'memory', label: 'Память', icon: Brain },
 	{ tab: 'settings', label: 'Настройки', icon: SettingsIcon }
 ];
 /**
@@ -73,6 +77,7 @@ export function tabOf(url: Loc, current: Tab): Tab {
 	if (url.pathname === '/pressure') return 'pressure';
 	if (url.pathname === '/food') return 'food';
 	if (url.pathname === '/program') return 'program';
+	if (url.pathname === '/memory') return 'memory';
 	if (url.pathname === '/') {
 		const t = url.searchParams.get('tab');
 		// #27: «Все практики» left the tab bar — it belongs to the tab it was opened from
