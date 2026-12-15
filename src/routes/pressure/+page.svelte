@@ -152,6 +152,12 @@
 		for (const v of values) m.set(v.date, (m.get(v.date) ?? new Map()).set(v.factorId, v.value));
 		return m;
 	});
+	/** the salt set by «Питание»: day → factor ids */
+	const autoByDay = $derived.by(() => {
+		const m = new Map<string, Set<number>>();
+		for (const v of values) if (v.auto) m.set(v.date, (m.get(v.date) ?? new Set()).add(v.factorId));
+		return m;
+	});
 	/** the shared weight starts from the last weighing before the day (a stepper from 30 kg would be useless) */
 	const weightId = $derived((data?.factors ?? []).find((f) => f.source === 'weight')?.id);
 	const startOf = (date: string) => {
@@ -256,7 +262,7 @@
 
 {#snippet dayFactors(date: string)}
 	{#if active.length}
-		<DayFactors factors={active} values={valuesByDay.get(date) ?? new Map()} note={notes.get(date) ?? null} onchange={(p) => setDay(date, p)} start={startOf(date)} />
+		<DayFactors factors={active} values={valuesByDay.get(date) ?? new Map()} note={notes.get(date) ?? null} onchange={(p) => setDay(date, p)} start={startOf(date)} auto={autoByDay.get(date)} />
 	{:else}
 		<p class="muted">Нечего отмечать: <a href={FACTORS_HREF}>добавьте факторы</a>.</p>
 	{/if}

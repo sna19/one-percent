@@ -13,20 +13,21 @@
 	import RedLines from '#lib/food/RedLines.svelte';
 	import DishOptions from '#lib/program/DishOptions.svelte';
 	import ScenarioBar from '#lib/program/ScenarioBar.svelte';
+	import WeekSummary from '#lib/program/WeekSummary.svelte';
 	import { backFrom } from '#lib/back.js';
 	import { addDays, isDateStr, todayStr, weekStart, type DateStr } from '#lib/dates.js';
 	import { fmt, type Meal } from '#lib/food.js';
-	import { DAY_TYPE_LABEL, dishLines, OUTING_PLACES, SLOT_LABEL, WEEKDAY_SHORT, type PlanMealView, type SwapOption, type WeekView } from '#lib/plan.js';
+	import { DAY_TYPE_LABEL, dishLines, OUTING_PLACES, SLOT_LABEL, WEEKDAY_SHORT, type PlanMealView, type SwapOption, type WeekPage } from '#lib/plan.js';
 
 	/**
 	 * Spec 015, step 4: the week of the program's plan. The generator fills it by the type of each day and the rules of
 	 * the week (registry); what it could not meet is said in words on top. A tap on a meal — every dish it may take;
-	 * the chosen one is pinned, and «Пересобрать» keeps it.
+	 * the chosen one is pinned, and «Пересобрать» keeps it. A week begun opens with its summary (step 6).
 	 */
 	const back = $derived(backFrom(page.url.searchParams, 'program'));
 	let today = $state(todayStr());
 	let start = $state<DateStr>(weekStart(todayStr()));
-	let data = $state<WeekView | null>(null);
+	let data = $state<WeekPage | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 	let picking = $state<{ date: DateStr; meal: PlanMealView } | null>(null);
@@ -103,6 +104,7 @@
 	{#if error}<p class="err" role="alert">{error}</p>{/if}
 
 	{#if data}
+		{#if data.start <= today}<WeekSummary summary={data.summary} current={data.start === weekStart(today)} {busy} oncut={() => post({ action: 'cut' })} />{/if}
 		<section class="card rules" aria-label="Правила недели">
 			{#if data.warnings.length}
 				<ul>

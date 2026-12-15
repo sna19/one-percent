@@ -137,7 +137,7 @@
 	}
 	const summaryOf = (f: Factor) =>
 		[
-			f.source === 'weight' ? 'кг, общий с «Питанием»' : f.kind === 'number' ? `${KIND_LABEL.number}, ${str(f.min)}–${str(f.max)}${f.unit ? ` ${f.unit}` : ''}` : f.kind === 'scale' ? `${KIND_LABEL.scale}, ${f.levels?.length ?? 0} ур.` : KIND_LABEL.yesno,
+			f.source === 'weight' ? 'кг, общий с «Питанием»' : f.source === 'salt' ? 'да / нет, и сам — по «Питанию»' : f.kind === 'number' ? `${KIND_LABEL.number}, ${str(f.min)}–${str(f.max)}${f.unit ? ` ${f.unit}` : ''}` : f.kind === 'scale' ? `${KIND_LABEL.scale}, ${f.levels?.length ?? 0} ур.` : KIND_LABEL.yesno,
 			`с ним: ${thresholdLabel(f)}${f.lagDays ? ` и ${f.lagDays} дн. после` : ''}`,
 			f.onChart ? 'на графике' : ''
 		]

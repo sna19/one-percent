@@ -382,7 +382,8 @@ export const bpFactors = sqliteTable('bp_factors', {
 	 * weight — not its own values: the day's weighing from `body_weights`, the same one «Питание» writes and draws
 	 * (owner 11.12.2026: «источник один и на графиках во всех аппликациях — одинаковый»)
 	 */
-	source: text('source', { enum: ['weight'] }),
+	/** salt — yes on its own on a day whose food in «Питание» went above the sodium limit (Spec 015) */
+	source: text('source', { enum: ['weight', 'salt'] }),
 	createdAt: createdAt()
 });
 

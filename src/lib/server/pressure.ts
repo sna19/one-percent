@@ -1,8 +1,9 @@
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { isDateStr } from '../dates.js';
 import { readingError, WEIGHT, type BpDay, type BpEvent, type Factor, type FactorKind, type FactorValue, type Reading, type Slot } from '../pressure.js';
 import type { Db } from './db.js';
-import { bodyWeights, bpDays, bpEvents, bpFactors, bpFactorValues, bpReadings } from './schema.js';
+import { bodyWeights, bpDays, bpEvents, bpFactors, bpFactorValues, bpReadings, foodLog } from './schema.js';
+import { setting } from './appSettings.js';
 import { setWeight } from './food/diary.js';
 import { InputError } from './settings.js';
 
@@ -31,10 +32,30 @@ export function factorList(db: Db): Factor[] {
  */
 function factorValues(db: Db, factors: Factor[]): FactorValue[] {
 	const weight = factors.find((f) => f.source === 'weight');
-	const own = db.select().from(bpFactorValues).orderBy(asc(bpFactorValues.date)).all();
-	if (!weight) return own;
-	const kg = db.select({ date: bodyWeights.date, kg: bodyWeights.kg }).from(bodyWeights).all();
-	return [...own.filter((v) => v.factorId !== weight.id), ...kg.map((w) => ({ date: w.date, factorId: weight.id, value: w.kg }))].sort((a, b) => a.date.localeCompare(b.date));
+	const salt = factors.find((f) => f.source === 'salt');
+	let list: FactorValue[] = db.select().from(bpFactorValues).orderBy(asc(bpFactorValues.date)).all();
+	if (weight) {
+		const kg = db.select({ date: bodyWeights.date, kg: bodyWeights.kg }).from(bodyWeights).all();
+		list = [...list.filter((v) => v.factorId !== weight.id), ...kg.map((w) => ({ date: w.date, factorId: weight.id, value: w.kg }))];
+	}
+	if (salt) {
+		// a day above the sodium limit in «Питание» is salty by itself (Spec 015); a tap marks the others
+		const limit = setting(db, 'food.sodium_limit');
+		const auto = saltyDays(db, limit);
+		list = [...list.filter((v) => v.factorId !== salt.id || !auto.has(v.date)), ...[...auto].map((date) => ({ date, factorId: salt.id, value: 1, auto: true as const }))];
+	}
+	return list.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** the days whose food in «Питание» went above the limit, mg of sodium */
+function saltyDays(db: Db, limit: number): Set<string> {
+	const rows = db
+		.select({ date: foodLog.date })
+		.from(foodLog)
+		.groupBy(foodLog.date)
+		.having(sql`coalesce(sum(${foodLog.na}), 0) > ${limit}`)
+		.all();
+	return new Set(rows.map((r) => r.date));
 }
 
 export function pressureData(db: Db): PressureData {
@@ -172,6 +193,8 @@ export function saveFactor(db: Db, b: Record<string, unknown>): number {
 		lagDays,
 		onChart: b.onChart !== false
 	};
+	const salt = factorList(db).find((f) => f.source === 'salt');
+	if (salt && b.id !== undefined && b.id !== null && Number(b.id) === salt.id && kind !== 'yesno') throw new InputError(`«${salt.name}» отмечается и по «Питанию» — только да / нет`);
 	if (isWeight) {
 		// the shared weight: its kind and range are those of the weighing; the name, the border, the lag and the chart are his
 		const threshold = Number(b.threshold);

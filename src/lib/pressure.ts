@@ -63,7 +63,8 @@ export interface Factor {
 	sortOrder: number;
 	archivedAt: string | null;
 	/** weight: the body weighings shared with «Питание»; its kind and range are fixed */
-	source: 'weight' | null;
+	/** salt: «было» on its own on a day «Питание» counts above the sodium limit (`food.sodium_limit`) */
+	source: 'weight' | 'salt' | null;
 }
 /** the shared weight: kilograms in tenths, the same range as the food diary's weighing */
 export const WEIGHT = { unit: 'кг', min: 30, max: 350, step: 0.1 } as const;
@@ -71,6 +72,8 @@ export interface FactorValue {
 	date: DateStr;
 	factorId: number;
 	value: number;
+	/** set by «Питание», not by a tap (the salt) */
+	auto?: true;
 }
 export const KIND_LABEL: Record<FactorKind, string> = { number: 'Число', scale: 'Шкала', yesno: 'Да / нет' };
 

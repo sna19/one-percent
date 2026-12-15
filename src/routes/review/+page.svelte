@@ -10,6 +10,7 @@
 	import { amountLabel } from '#lib/milestones.js';
 	import { colorOf } from '#lib/palette.js';
 	import { diagnose, num, REVIEW, type CheckFeel, type CheckResult, type GoalWeek, type WeeklyReview } from '#lib/review.js';
+	import type { PlanSummary } from '#lib/plan.js';
 
 	/**
 	 * Spec 010 — «Итоги недели»: management by exception. Only what moved away from the usual is shown in
@@ -37,7 +38,21 @@
 		}
 		r = await res.json();
 		retro = saved = r!.retroText;
+		loadFood(r!.start);
 	}
+
+	// Spec 015, step 6: the nutrition program's week in one line — the details on its own screen
+	let food = $state<PlanSummary | null>(null);
+	async function loadFood(start: DateStr) {
+		food = null;
+		const res = await fetch(`/api/program/week?date=${start}&today=${today}`).catch(() => undefined);
+		if (res?.ok) food = (await res.json()).summary;
+	}
+	const kgDelta = (f: PlanSummary) => {
+		if (f.weight.from === null || f.weight.to === null) return null;
+		const d = Math.round((f.weight.to - f.weight.from) * 10) / 10;
+		return `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d).toLocaleString('ru', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} кг`;
+	};
 	onMount(() => {
 		load(page.url.searchParams.get('start') ?? undefined);
 		loadFocus();
@@ -257,6 +272,17 @@
 			</section>
 		{/if}
 
+		{#if food && (food.plan.share !== null || food.salt.logged)}
+			{@const d = kgDelta(food)}
+			<section>
+				<h2>Питание</h2>
+				<p class="lead">
+					{[food.plan.share !== null ? `План ${food.plan.share}%` : '', d ? `вес ${d}` : '', food.salt.logged ? `солёных дней ${food.salt.salty} из ${food.salt.logged}` : ''].filter(Boolean).join(' · ')}.
+					<a href="/program/week?date={r.start}&from=week">Подробно</a>
+				</p>
+			</section>
+		{/if}
+
 		{#if r.milestones.length}
 			<section>
 				<h2>Майлстоны</h2>
@@ -354,6 +380,9 @@
 	.lead {
 		margin: 0 0 6px;
 		font-size: 15px;
+	}
+	.lead a {
+		color: var(--link);
 	}
 	.muted {
 		color: var(--muted);

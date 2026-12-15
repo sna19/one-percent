@@ -141,6 +141,57 @@ export interface WeekView {
 	reserve: number;
 }
 
+/** a mean of the pressure's sittings */
+export interface BpMean {
+	sys: number;
+	dia: number;
+	n: number;
+}
+
+/** Spec 015, step 6 — «Итоги недели» of the program */
+export interface PlanSummary {
+	start: DateStr;
+	/** the days counted: up to yesterday; a past week — all seven */
+	days: number;
+	plan: {
+		/** eaten by the plan: its dish or an alternative from «Заменить» */
+		byPlan: number;
+		/** «Съел другое» */
+		other: number;
+		/** a day gone by, the meal not marked */
+		unmarked: number;
+		/** byPlan of the meals with a dish, %; null — nothing marked in the week */
+		share: number | null;
+		outings: number;
+		nights: number;
+	};
+	weight: {
+		/** the trend at the end of the week before and at the end of this one (today for the current week) */
+		from: number | null;
+		to: number | null;
+		next: number | null;
+		left: number | null;
+		/** milestones passed in the week */
+		passed: number[];
+	};
+	salt: {
+		/** days with food written / of them above the sodium limit */
+		logged: number;
+		salty: number;
+		limit: number;
+		/** the pressure after salty days and after the rest; null — fewer sittings than `min` */
+		after: BpMean | null;
+		other: BpMean | null;
+		sittings: { after: number; other: number };
+		min: number;
+	};
+	/** the offer to lower the norm; only in the current week */
+	cut: { from: number; to: number; weeks: number; share: number; kgFrom: number; kgTo: number } | null;
+}
+
+/** the week's screen: the plan and, for a week begun, its summary */
+export type WeekPage = WeekView & { summary: PlanSummary };
+
 /** '08:00' → '8:00' */
 export const timeText = (t: string) => t.replace(/^0(?=\d:)/, '');
 

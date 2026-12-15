@@ -16,8 +16,10 @@
 		onchange: (patch: { values?: Record<number, number | null>; note?: string | null }) => void;
 		/** where an unset number starts: the last weighing for the shared weight */
 		start?: Map<number, number>;
+		/** the factors set by «Питание» this day (the salt above the limit): shown, not tapped off */
+		auto?: Set<number>;
 	}
-	let { factors, values, note, onchange, start }: Props = $props();
+	let { factors, values, note, onchange, start, auto }: Props = $props();
 	// svelte-ignore state_referenced_locally
 	let text = $state(note ?? '');
 	$effect(() => {
@@ -29,7 +31,7 @@
 	const startUp = (f: Factor) => round(f, start?.get(f.id) ?? (f.direction === 'below' ? f.threshold + 1 : f.min + f.step));
 	const startDown = (f: Factor) => round(f, start?.get(f.id) ?? (f.direction === 'below' ? f.threshold : f.min));
 	const set = (f: Factor, v: number | null) => onchange({ values: { [f.id]: v } });
-	const any = $derived(factors.some((f) => values.has(f.id)));
+	const any = $derived(factors.some((f) => values.has(f.id) && !auto?.has(f.id)));
 	function typed(f: Factor, raw: string) {
 		const t = raw.trim().replace(',', '.');
 		if (!t) return set(f, null);
@@ -63,6 +65,8 @@
 						<button role="radio" aria-checked={v === i} class:on={v === i} onclick={() => set(f, v === i ? null : i)}>{l}</button>
 					{/each}
 				</span>
+			{:else if auto?.has(f.id)}
+				<span class="yes on auto"><Check size={16} />было · по «Питанию»</span>
 			{:else}
 				<button class="yes" class:on={v === 1} aria-pressed={v === 1} onclick={() => set(f, v === 1 ? null : 1)}>{#if v === 1}<Check size={16} />{/if}{v === 1 ? valueLabel(f, 1) : 'не было'}</button>
 			{/if}
@@ -181,6 +185,9 @@
 		background: var(--text);
 		color: var(--bg);
 		font-weight: 600;
+	}
+	.yes.auto {
+		cursor: default;
 	}
 	.note {
 		box-sizing: border-box;
