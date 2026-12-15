@@ -1,7 +1,7 @@
 import { and, gte, lte } from 'drizzle-orm';
 import { addDays, type DateStr } from '../../dates.js';
 import { NUTRIENTS, sum, type FoodView, type NutrientKey } from '../../food.js';
-import { AIM_INFO, SHELVES, SHOP, type Shelf, type ShopGap, type ShopPlan, type ShopRow, type ShopSwap } from '../../food/mentor.js';
+import { AIM_INFO, SHELVES, SHOP, type Shelf, type ShopGap, type ShopNeed, type ShopPlan, type ShopRow, type ShopSwap } from '../../food/mentor.js';
 import type { Db } from '../db.js';
 import { foodLog } from '../schema.js';
 import { catalogFood } from './catalog.js';
@@ -9,6 +9,9 @@ import { FISH, ideaFoods, NITRATE } from './advice.js';
 import { bodyOf, favoriteRefs, foodOf } from './diary.js';
 import { flagsOf, linesReader } from './lines.js';
 import { LINE, linesOf, tagsByName, type FoodTag } from '../../redlines.js';
+import { settingStr } from '../appSettings.js';
+import { amountOf, BOUGHT_AS, BUY } from './buy.js';
+import { planDay } from './plan.js';
 
 /**
  * «Купить», made of his own food (owner 11.12.2026: «из того, что я кушаю, собери мне более полезный и полный список
@@ -99,6 +102,48 @@ const stem = (s: string) =>
 		.filter((w) => w.length >= 4)
 		// «яйцо» and «яйца», «лимон» and «лимоны» are one
 		.map((w) => w.slice(0, w.length <= 5 ? 3 : 4));
+
+/** the first day after `from` that falls on the weekday */
+const nextOn = (from: DateStr, wd: number) => {
+	let d = addDays(from, 1);
+	while (new Date(`${d}T00:00:00Z`).getUTCDay() !== wd) d = addDays(d, 1);
+	return d;
+};
+const FRESH: Shelf[] = ['veg', 'fruit', 'fish'];
+
+/**
+ * Spec 015, step 5: what the program's plan needs until the next big trip — the planned meals' foods (a scenario's
+ * dishes included, the eaten left out), summed by what is bought, rounded to packs or pieces. Fresh food only until the
+ * fresh top-up. A food of the red lines A–C is never added by the plan. A swapped dish changes the list at once.
+ */
+export function planNeeds(db: Db, today: DateStr): { rows: ShopRow[]; refs: Map<string, string[]>; window: ShopPlan['planWindow'] } {
+	const to = addDays(nextOn(today, Number(settingStr(db, 'food.shop_day'))), -1);
+	const freshTo = [to, addDays(nextOn(today, Number(settingStr(db, 'food.fresh_day'))), -1)].sort()[0];
+	const warn = linesReader(db);
+	const need = new Map<string, { grams: number; dishes: Set<string> }>();
+	const refs = new Map<string, string[]>();
+	for (let d = today; d <= to; d = addDays(d, 1))
+		for (const m of planDay(db, d, today).meals) {
+			if (m.status !== 'planned' || !m.dish) continue;
+			for (const i of m.dish.items) {
+				if (warn(i.ref).some((t) => LINE[t]!.group !== 'D')) continue;
+				for (const [key, per] of BOUGHT_AS[i.ref] ?? []) {
+					if (d > freshTo && FRESH.includes(BUY[key].shelf)) continue;
+					const x = need.get(key) ?? { grams: 0, dishes: new Set<string>() };
+					x.grams += i.grams * per;
+					x.dishes.add(m.dish.name);
+					need.set(key, x);
+					refs.set(i.ref, [...new Set([...(refs.get(i.ref) ?? []), key])]);
+				}
+			}
+		}
+	const rows: ShopRow[] = [...need].map(([key, x]) => {
+		const b = BUY[key];
+		const plan: ShopNeed = { amount: amountOf(b, x.grams).text, dishes: [...x.dishes], look: b.look ?? null };
+		return { key: `p:${key}`, name: b.name, he: b.he, shelf: b.shelf, kind: 'plan', why: '', plan };
+	});
+	return { rows, refs, window: rows.length ? { from: today, to, freshTo } : null };
+}
 
 export function shopPlan(db: Db, today: DateStr): ShopPlan {
 	const from = addDays(today, -(SHOP_DAYS - 1));
@@ -217,8 +262,21 @@ export function shopPlan(db: Db, today: DateStr): ShopPlan {
 		}
 	}
 
-	// ── the picture: the doctor's list fills what history and need do not have ──
-	const named = [...out, ...need].flatMap((r) => stem(r.name));
+	// ── the program's plan (Spec 015, step 5): its amount joins his own row of the same food, else a row of its own ──
+	const planned = planNeeds(db, today);
+	const merged = new Set<string>();
+	for (const r of [...out, ...need]) {
+		const ref = r.key.slice(2);
+		const key = (planned.refs.get(ref) ?? []).find((k) => !merged.has(k));
+		const p = key ? planned.rows.find((x) => x.key === `p:${key}`) : undefined;
+		if (!key || !p) continue;
+		r.plan = p.plan;
+		merged.add(key);
+	}
+	const plan = planned.rows.filter((r) => !merged.has(r.key.slice(2)));
+
+	// ── the picture: the doctor's list fills what history, need and the plan do not have ──
+	const named = [...out, ...need, ...plan].flatMap((r) => stem(r.name));
 	const flags = flagsOf(db);
 	const base: ShopRow[] = SHOP.filter((s) => !s.avoid)
 		.flatMap((s) => s.items)
@@ -227,8 +285,8 @@ export function shopPlan(db: Db, today: DateStr): ShopPlan {
 		.filter((i) => !linesOf(tagsByName(`${i.name} ${i.he}`), flags).some((t) => LINE[t]!.group !== 'D'))
 		.map((i) => ({ key: `b:${i.name}`, name: i.name, he: i.he, shelf: i.shelf ?? 'other', kind: 'base' as const, why: i.why ?? '' }));
 
-	const order = { mine: 0, need: 1, base: 2 };
-	const all = [...out, ...need, ...base];
+	const order = { plan: 0, mine: 1, need: 2, base: 3 };
+	const all = [...plan, ...out, ...need, ...base];
 	return {
 		window: SHOP_DAYS,
 		logged,
@@ -238,10 +296,11 @@ export function shopPlan(db: Db, today: DateStr): ShopPlan {
 			he: s.he,
 			rows: all
 				.filter((r) => r.shelf === s.key)
-				.sort((a, b) => order[a.kind] - order[b.kind] || Number(!!b.star) - Number(!!a.star) || (b.days ?? 0) - (a.days ?? 0))
+				.sort((a, b) => Number(!!b.plan) - Number(!!a.plan) || order[a.kind] - order[b.kind] || Number(!!b.star) - Number(!!a.star) || (b.days ?? 0) - (a.days ?? 0))
 		})).filter((s) => s.rows.length),
 		swaps: swaps.sort((a, b) => b.days - a.days),
-		gaps: gaps.sort((a, b) => a.pct - b.pct)
+		gaps: gaps.sort((a, b) => a.pct - b.pct),
+		planWindow: planned.window
 	};
 }
 

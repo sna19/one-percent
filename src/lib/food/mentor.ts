@@ -1,3 +1,4 @@
+import type { DateStr } from '../dates.js';
 import type { FoodTag } from '../redlines.js';
 import type { Aim } from '#lib/food.js';
 
@@ -228,14 +229,23 @@ export interface ShopRow {
 	name: string;
 	he: string | null;
 	shelf: Shelf;
-	/** mine — he eats it; need — closes what the weeks lacked; base — the doctor's list */
-	kind: 'mine' | 'need' | 'base';
+	/** plan — the program's week needs it; mine — he eats it; need — closes what the weeks lacked; base — the doctor's list */
+	kind: 'plan' | 'mine' | 'need' | 'base';
 	why: string;
 	star?: boolean;
 	/** mine: the days it was eaten */
 	days?: number;
 	/** the red lines (A–C) of a food he keeps by choice: ⛔ with the reason */
-	lines?: FoodTag[];
+	lines?: FoodTag[];	/** Spec 015, step 5: what the program's plan needs of it until the next trip — merged into his own row if he has one */
+	plan?: ShopNeed;
+}
+export interface ShopNeed {
+	/** «2 уп. по 250 г», «5 шт», «600 г» */
+	amount: string;
+	/** the dishes it is for */
+	dishes: string[];
+	/** what to look at on the shelf */
+	look: string | null;
 }
 export interface ShopSwap {
 	name: string;
@@ -258,4 +268,14 @@ export interface ShopPlan {
 	shelves: { key: Shelf; title: string; he: string; rows: ShopRow[] }[];
 	swaps: ShopSwap[];
 	gaps: ShopGap[];
+	/** the program's days the list buys for: until the day before the next big trip; fresh food (vegetables, fruit,
+	 * fish) until the day before the fresh top-up, if that is sooner. null — no plan in the window */
+	planWindow: { from: DateStr; to: DateStr; freshTo: DateStr } | null;
 }
+
+/** Spec 015, «Правила этикетки» */
+export const LABEL_RULES = [
+	'Красная этикетка (סמל אדום) «עתיר נתרן», «עתיר סוכר» или «עתיר שומן רווי» — не брать. Зелёная (סמל ירוק) — хороший знак.',
+	'Натрий на 100 г: до 120 мг — мало, больше 600 мг — много.',
+	'Сахара (סוכר) нет в первых трёх строках состава.'
+];

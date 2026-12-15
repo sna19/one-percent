@@ -6,11 +6,12 @@
 	import X from '@lucide/svelte/icons/x';
 	import Share from '@lucide/svelte/icons/share';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import House from '@lucide/svelte/icons/house';
 	import { isoRuns } from '#lib/food.js';
 	import { appNum } from '#lib/appSettings.svelte.js';
 	import { LINE, reasonOf, STOP, type FoodTag } from '#lib/redlines.js';
-	import { SHOP, type ShopPlan } from './mentor.js';
-	import type { DateStr } from '#lib/dates.js';
+	import { LABEL_RULES, SHOP, type ShopPlan, type ShopRow } from './mentor.js';
+	import { addDays, type DateStr } from '#lib/dates.js';
 
 	/**
 	 * «Купить» (owner 11.12.2026: «из того, что я кушаю, собери мне более полезный и полный список продуктов, раздели на
@@ -27,12 +28,17 @@
 	let plan = $state<ShopPlan | null>(null);
 	let failed = $state(false);
 	const KEY = 'food.shop';
+	const HOME = 'food.shop.home';
 	let got = $state<string[]>([]);
+	/** Spec 015, step 5: «есть дома» — the plan's food not to buy this time (kept on the phone, as the ticks) */
+	let home = $state<string[]>([]);
 	onMount(async () => {
 		try {
 			got = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+			home = JSON.parse(localStorage.getItem(HOME) ?? '[]');
 		} catch {
 			got = [];
+			home = [];
 		}
 		const r = await fetch(`/api/food/shop?today=${today}`).catch(() => undefined);
 		failed = !r?.ok;
@@ -42,12 +48,24 @@
 		got = got.includes(key) ? got.filter((x) => x !== key) : [...got, key];
 		localStorage.setItem(KEY, JSON.stringify(got));
 	}
+	function atHome(key: string) {
+		home = home.includes(key) ? home.filter((x) => x !== key) : [...home, key];
+		localStorage.setItem(HOME, JSON.stringify(home));
+	}
 	function clear() {
 		got = [];
+		home = [];
 		localStorage.removeItem(KEY);
+		localStorage.removeItem(HOME);
 	}
 	const avoid = SHOP.find((s) => s.avoid)?.items ?? [];
-	const KIND = { mine: 'ваше', need: 'добавить', base: 'врач' } as const;
+	const KIND = { plan: 'план', mine: 'ваше', need: 'добавить', base: 'врач' } as const;
+	const fmtDay = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+	const dayText = (d: DateStr) => fmtDay.format(new Date(`${d}T00:00:00Z`));
+	const WD = ['воскресенья', 'понедельника', 'вторника', 'среды', 'четверга', 'пятницы', 'субботы'];
+	const wdOf = (d: DateStr) => WD[new Date(`${d}T00:00:00Z`).getUTCDay()];
+	/** «для: Омлет…; Шакшука и ещё 2» */
+	const forDishes = (ds: string[]) => (ds.length > 2 ? `${ds.slice(0, 2).join('; ')} и ещё ${ds.length - 2}` : ds.join('; '));
 	/** ⛔ and the reason, written out: in a list there is nothing to tap for it */
 	const lineText = (lines: FoodTag[] | undefined) => (lines ?? []).map((t) => `${STOP} ${reasonOf(LINE[t]!, appNum)}`).join(' ');
 
@@ -55,9 +73,9 @@
 	function asText(p: ShopPlan): string {
 		const lines: string[] = [`Покупки · ${today.slice(8)}.${today.slice(5, 7)}`];
 		for (const s of p.shelves) {
-			const rows = s.rows.filter((r) => !got.includes(r.key));
+			const rows = s.rows.filter((r) => !got.includes(r.key) && !home.includes(r.key));
 			if (!rows.length) continue;
-			lines.push('', `${s.title} · ${s.he}`, ...rows.map((r) => `— ${r.name}${r.he ? ` (${r.he})` : ''}`));
+			lines.push('', `${s.title} · ${s.he}`, ...rows.map((r) => `— ${r.name}${r.he ? ` (${r.he})` : ''}${r.plan ? ` — ${r.plan.amount}` : ''}`));
 		}
 		const sw = p.swaps.filter((w) => !got.includes(`s:${w.name}`));
 		if (sw.length) lines.push('', 'Вместо', ...sw.map((w) => `— ${w.to} (вместо: ${w.name})`));
@@ -79,18 +97,26 @@
 	}
 </script>
 
-{#snippet item(key: string, name: string, he: string | null, why: string, star?: boolean, lines?: FoodTag[])}
-	{@const on = got.includes(key)}
+{#snippet item(r: ShopRow)}
+	{@const on = got.includes(r.key)}
+	{@const away = home.includes(r.key)}
 	<li>
-		<button class="row" class:on onclick={() => tick(key)} aria-pressed={on}>
+		<button class="row" class:on class:away onclick={() => tick(r.key)} aria-pressed={on}>
 			<span class="box" aria-hidden="true">{#if on}<SquareCheck size={20} />{:else}<Square size={20} />{/if}</span>
 			<span class="txt">
-				<b>{#if star}<Star size={13} class="star" aria-label="избранное" />{' '}{/if}{name}</b>
-				{#if he}<bdi class="he">{he}</bdi>{/if}
-				<small>{isoRuns(why)}</small>
-				{#if lines?.length}<small class="line">{lineText(lines)}</small>{/if}
+				<b>{#if r.star}<Star size={13} class="star" aria-label="избранное" />{' '}{/if}{r.name}</b>
+				{#if r.he}<bdi class="he">{r.he}</bdi>{/if}
+				{#if r.plan}
+					<small class="amt">{away ? 'есть дома' : r.plan.amount} · для: {forDishes(r.plan.dishes)}</small>
+					{#if r.plan.look}<small>{isoRuns(r.plan.look)}</small>{/if}
+				{/if}
+				{#if r.kind !== 'plan'}<small>{isoRuns(r.why ? `${KIND[r.kind]} · ${r.why}` : KIND[r.kind])}</small>{/if}
+				{#if r.lines?.length}<small class="line">{lineText(r.lines)}</small>{/if}
 			</span>
 		</button>
+		{#if r.plan}
+			<button class="home" class:at={away} aria-pressed={away} onclick={() => atHome(r.key)} aria-label="Есть дома: {r.name}" title="Есть дома"><House size={20} /></button>
+		{/if}
 	</li>
 {/snippet}
 
@@ -102,12 +128,19 @@
 	<p class="lead">
 		{#if plan.logged}Из ваших записей за {plan.window} дней ({plan.logged} дн. записано), того, чего не хватало за 2 недели, и списка врача.{:else}Записей за {plan.window} дней нет — пока это список врача. Записывайте еду: список станет вашим.{/if}
 	</p>
+	{#if plan.planWindow}
+		{@const w = plan.planWindow}
+		<p class="lead">
+			<b>Программа:</b> {dayText(w.from)} — {dayText(w.to)}, до закупки {wdOf(addDays(w.to, 1))}{#if w.freshTo < w.to}; овощи, фрукты и рыба — до {wdOf(addDays(w.freshTo, 1))}{/if}. Что уже есть —
+			<House size={13} class="inl" /> «есть дома».
+		</p>
+	{/if}
 	{#if plan.gaps.length}
 		<p class="gaps"><b>Не хватало:</b> {plan.gaps.map((g) => g.text).join(' · ')}</p>
 	{/if}
 	<div class="acts">
 		<button class="send" onclick={send}><Share size={16} /> Отправить список</button>
-		{#if got.length}<button class="clear" onclick={clear}>Снять отметки</button>{/if}
+		{#if got.length || home.length}<button class="clear" onclick={clear}>Снять отметки</button>{/if}
 	</div>
 	{#if sent}<p class="lead" role="status">{sent}</p>{/if}
 
@@ -115,7 +148,7 @@
 		<h4>{s.title} <bdi class="he">{s.he}</bdi></h4>
 		<ul>
 			{#each s.rows as r (r.key)}
-				{@render item(r.key, r.name, r.he, r.why ? `${KIND[r.kind]} · ${r.why}` : KIND[r.kind], r.star, r.lines)}
+				{@render item(r)}
 			{/each}
 		</ul>
 	{/each}
@@ -149,6 +182,11 @@
 				<span class="txt"><b>{i.name}</b> <bdi class="he">{i.he}</bdi>{#if i.why}<small>{isoRuns(i.why)}</small>{/if}</span>
 			</li>
 		{/each}
+	</ul>
+
+	<h4>Этикетка</h4>
+	<ul class="rules">
+		{#each LABEL_RULES as t (t)}<li>{isoRuns(t)}</li>{/each}
 	</ul>
 {/if}
 
@@ -271,6 +309,41 @@
 		color: #e0a100;
 		fill: currentColor;
 		vertical-align: -1px;
+	}
+	.home {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		border: none;
+		background: none;
+		color: var(--muted);
+		opacity: 0.5;
+		cursor: pointer;
+	}
+	.home.at {
+		color: var(--text);
+		opacity: 1;
+	}
+	.away .txt {
+		color: var(--muted);
+	}
+	small.amt {
+		color: var(--text);
+		font-size: 13px;
+	}
+	.lead :global(.inl) {
+		vertical-align: -2px;
+	}
+	.rules li {
+		display: list-item;
+		margin-left: 18px;
+		padding: 4px 0;
+		border: none;
+		font-size: 13px;
+		list-style: disc;
 	}
 	.clear {
 		min-height: 40px;

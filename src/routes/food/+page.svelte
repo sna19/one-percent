@@ -82,10 +82,13 @@
 		}
 		// «Съел другое» of the program's plan (Spec 014, step 3): today's journal with that meal's picker open
 		const add = page.url.searchParams.get('add');
-		if (isMeal(add)) {
+		// «Покупки» of the program (Spec 015, step 5): the list opens at once
+		const shop = page.url.searchParams.get('shop');
+		if (isMeal(add) || shop) {
 			day = today;
 			history.replaceState(history.state, '', page.url.pathname);
 		}
+		if (shop) adviceGoal = 'shop';
 		load().then(() => {
 			if (isMeal(add)) picker = add;
 			else nav.restore(keyOf(page.url));

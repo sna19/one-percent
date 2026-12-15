@@ -7,6 +7,7 @@
 	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import Pin from '@lucide/svelte/icons/pin';
+	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
 	import TopBar from '#lib/TopBar.svelte';
 	import Sheet from '#lib/Sheet.svelte';
 	import RedLines from '#lib/food/RedLines.svelte';
@@ -87,7 +88,7 @@
 <svelte:head><title>Неделя · Программа · 1%</title></svelte:head>
 
 <main>
-	<TopBar help="program-week" title="Неделя" subtitle={range} {back}>
+	<TopBar help="program-week" title="Неделя" subtitle={range} {back} menu={[{ label: 'Покупки по плану', icon: ShoppingCart, href: '/food?shop=1' }]}>
 		{#snippet actions()}
 			<button class="icon" disabled={busy || !data} onclick={() => post({ action: 'regen' })} aria-label="Пересобрать неделю" title="Пересобрать неделю"><RefreshCw size={22} /></button>
 		{/snippet}

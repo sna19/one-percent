@@ -44,6 +44,7 @@
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import Pin from '@lucide/svelte/icons/pin';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import House from '@lucide/svelte/icons/house';
 	import type { Component } from 'svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import { todayStr } from '../dates.js';
@@ -95,7 +96,8 @@
 		swap: ArrowLeftRight,
 		undo: Undo2,
 		pin: Pin,
-		regen: RefreshCw
+		regen: RefreshCw,
+		home: House
 	};
 	const Icon = $derived(MAP[name]);
 </script>

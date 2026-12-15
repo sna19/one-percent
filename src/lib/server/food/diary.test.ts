@@ -247,9 +247,9 @@ describe('the shopping list of his own food', () => {
 		expect(rows.some((r) => r.kind === 'base' && r.name === 'Лимоны')).toBe(true);
 		const order = s.shelves.map((x) => x.key);
 		expect(order.indexOf('veg')).toBeLessThan(order.indexOf('dairy'));
-		// nothing written: the doctor's list alone, no gaps
+		// nothing written: the doctor's list and the program's plan, no gaps
 		const empty = shopPlan(openDb(':memory:').db, today);
 		expect(empty.gaps).toEqual([]);
-		expect(empty.shelves.flatMap((x) => x.rows).every((r) => r.kind === 'base')).toBe(true);
+		expect(empty.shelves.flatMap((x) => x.rows).every((r) => r.kind === 'base' || r.kind === 'plan')).toBe(true);
 	});
 });

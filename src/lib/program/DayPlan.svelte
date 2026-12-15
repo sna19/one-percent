@@ -48,7 +48,7 @@
 			<li><MealRow meal={m} {plan} {today} {onday} /></li>
 		{/each}
 	</ul>
-	<p class="muted small foot">Записанное по плану можно поправить в «<a href="/food">Питании</a>», как любую запись.</p>
+	<p class="muted small foot">Записанное по плану можно поправить в «<a href="/food">Питании</a>», как любую запись. Продукты на неделю — в «<a href="/food?shop=1">Покупках</a>».</p>
 </section>
 
 <style>

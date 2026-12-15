@@ -7,6 +7,7 @@
 	import Utensils from '@lucide/svelte/icons/utensils';
 	import ClipboardPlus from '@lucide/svelte/icons/clipboard-plus';
 	import Check from '@lucide/svelte/icons/check';
+	import ShoppingCart from '@lucide/svelte/icons/shopping-cart';
 	import TopBar from '#lib/TopBar.svelte';
 	import QuickCapture from '#lib/inbox/QuickCapture.svelte';
 	import DayPlan from '#lib/program/DayPlan.svelte';
@@ -51,6 +52,7 @@
 		onAdd={() => capture.show()}
 		menu={[
 			{ label: 'Питание', icon: Utensils, href: '/food' },
+			{ label: 'Покупки по плану', icon: ShoppingCart, href: '/food?shop=1' },
 			{ label: 'Вес и цели', icon: Scale, href: '/food/body?from=program' },
 			{ label: 'Профиль здоровья', icon: ClipboardPlus, href: '/program/health?from=program' }
 		]}
