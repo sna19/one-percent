@@ -15,7 +15,7 @@
 		type Lens
 	} from '#lib/groups.js';
 	import { cacheWeek, cachedWeek, enqueue, enqueueDayNote, enqueueNote, flush, pending, pendingDayNotes, pendingNotes } from '#lib/store.js';
-	import { dayTitle, doseHint, mergeOrder, moveTo, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from '#lib/today.js';
+	import { ALL_TAB, ALL_TAB_LABEL, byTabs, clampToGroup, dayTitle, doseHint, mergeOrder, moveTo, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from '#lib/today.js';
 	import SkillTabsSheet from '#lib/SkillTabsSheet.svelte';
 	import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 	import Anchor from '@lucide/svelte/icons/anchor';
@@ -325,21 +325,29 @@
 		return rows;
 	});
 	const deedsDone = $derived([...doneDeedsToday.map((st) => ({ id: `s${st.id}`, title: st.title, where: st.goalTitle })), ...day.done.filter((d) => isArea(d.p)).map((d) => ({ id: `p${d.p.id}`, title: d.p.title, where: d.p.goalTitle }))]);
-	// 9.12.2026: tabs of «Навыки» — groups of goals; the screen opens on the first (main) one, within a visit it stays
+	// 9.12.2026: tabs of «Навыки» — groups of goals. 19.12.2026 (owner): «🌐» — all of them — first; the screen opens on
+	// the tab last left («Открывается всегда последняя на которой я остановился»), «🌐» until one is picked
 	const tabList = $derived(week?.tabs ?? []);
 	const tabIds = $derived(new Set(tabList.map((t) => t.id)));
-	const strip = $derived(skillTabStrip(tabList, practices));
+	/** the owner's tabs and «Остальное» — the groups, in their order */
+	const tabGroups = $derived(skillTabStrip(tabList, practices));
+	const strip = $derived(tabGroups.length ? [{ id: ALL_TAB, name: ALL_TAB_LABEL }, ...tabGroups] : []);
 	let pickedTab = $state<number | null>(null);
 	onMount(() => {
-		const v = sessionStorage.getItem('skills-tab');
-		if (v !== null) pickedTab = Number(v);
+		try {
+			const v = localStorage.getItem('skills-tab');
+			if (v !== null) pickedTab = Number(v);
+		} catch {
+			/* private mode */
+		}
 	});
 	const activeTab = $derived(strip.some((t) => t.id === pickedTab) ? pickedTab : (strip[0]?.id ?? null));
+	const allTabs = $derived(activeTab === ALL_TAB);
 	function pickTab(id: number) {
 		pickedTab = id;
 		expanded = null;
 		try {
-			sessionStorage.setItem('skills-tab', String(id));
+			localStorage.setItem('skills-tab', String(id));
 		} catch {
 			/* private mode */
 		}
@@ -369,27 +377,32 @@
 	}
 	const SKIN_ICON: Record<Skin, Component<{ size?: number }>> = { garden: Sprout, rings: CircleDashed, sky: Sparkles, strip: AudioLines, zones: LayoutList, classic: SquareIcon };
 	/** what the tools under the tabs act on: the open tab, or every skill when there are no tabs */
-	const scopeKey = $derived(activeTab === null ? 'all' : String(activeTab));
+	const scopeKey = $derived(activeTab === null || activeTab === ALL_TAB ? 'all' : String(activeTab));
 	/** the open tab's week so far — the line next to its tools */
 	const tabWeek = $derived(weekSoFar(practices.filter((p) => !isArea(p) && inTab(p)), days, today, isPlanned, amountOf));
 	/** a practice is on the screen when there are no tabs or it is in the open one */
-	const inTab = (p: PracticeView) => activeTab === null || tabOf(p, tabIds) === activeTab;
+	const inTab = (p: PracticeView) => activeTab === null || activeTab === ALL_TAB || tabOf(p, tabIds) === activeTab;
 	/** what is left to do today in a tab — the number on it, so the other tabs are not forgotten */
-	const leftIn = (id: number) => day.todo.filter((p) => !isArea(p) && tabOf(p, tabIds) === id).length;
+	const leftIn = (id: number) => day.todo.filter((p) => !isArea(p) && (id === ALL_TAB || tabOf(p, tabIds) === id)).length;
+	/** in «🌐» the lists go by the tabs' order, then the practices' own */
+	const practiceOrder = $derived(practices.map((p) => p.id));
+	const tabbed = <T,>(items: T[], pOf: (x: T) => PracticeView): T[] => (allTabs ? byTabs(items, pOf, tabGroups, tabIds, practiceOrder) : items);
 	const skillsHere = $derived(day.todo.some((p) => !isArea(p) && inTab(p)) || day.done.some((d) => !isArea(d.p) && inTab(d.p)));
 	let tabsEditing = $state(false);
-	const skillsTodo = $derived(day.todo.filter((p) => !isArea(p) && inTab(p)));
-	const skillsDone = $derived(day.done.filter((d) => !isArea(d.p) && inTab(d.p)));
+	const skillsTodo = $derived(tabbed(day.todo.filter((p) => !isArea(p) && inTab(p)), (p) => p));
+	const skillsDone = $derived(tabbed(day.done.filter((d) => !isArea(d.p) && inTab(d.p)), (d) => d.p));
 	/** «Сделать что-то ещё» of the open tab */
 	const otherHere = $derived(day.other.filter(inTab));
-	const recommended = $derived(otherHere.filter((p) => p.recommended));
+	const recommended = $derived(tabbed(otherHere.filter((p) => p.recommended), (p) => p));
 	const otherTree = $derived(treeOfPractices(otherHere.filter((p) => !p.recommended)));
 	const skillsPlanned = $derived(skillsTodo.length + skillsDone.filter((d) => !d.bonus).length);
 	/** the skills of the day for the drawn views: in the day's order, marked ones stay where they are */
 	const skillItems = $derived.by((): SkillItem[] => {
 		const order = new Map(practices.map((p, i) => [p.id, i]));
-		return [...skillsTodo.map((p) => ({ p, bonus: false })), ...skillsDone.map((d) => ({ p: d.p, bonus: d.bonus }))]
-			.sort((a, b) => (order.get(a.p.id) ?? 0) - (order.get(b.p.id) ?? 0))
+		return tabbed(
+			[...skillsTodo.map((p) => ({ p, bonus: false })), ...skillsDone.map((d) => ({ p: d.p, bonus: d.bonus }))].sort((a, b) => (order.get(a.p.id) ?? 0) - (order.get(b.p.id) ?? 0)),
+			(x) => x.p
+		)
 			.map(({ p, bonus }) => {
 				const a = amountOf(p.id, viewDay);
 				const auto = byChecklist(p, viewDay);
@@ -574,21 +587,59 @@
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 		drag = { list, id, ids };
 	}
+	/** the tab a practice's card belongs to — in «🌐» a card moves only among its tab's cards */
+	const groupOf = (id: number) => {
+		const p = practices.find((x) => x.id === id);
+		return p ? tabOf(p, tabIds) : REST_TAB;
+	};
 	function dragMove(e: PointerEvent) {
 		if (!drag) return;
 		const ul = listEls[drag.list];
 		if (!ul) return;
 		const others = [...ul.children].filter((li) => (li as HTMLElement).dataset.id !== String(drag!.id));
-		const to = others.filter((li) => {
+		let to = others.filter((li) => {
 			const r = li.getBoundingClientRect();
 			return r.top + r.height / 2 < e.clientY;
 		}).length;
+		if (allTabs) to = clampToGroup(drag.ids, drag.id, to, groupOf);
 		const next = moveTo(drag.ids, drag.id, to);
 		if (next.join() !== drag.ids.join()) drag = { ...drag, ids: next };
 	}
+	/*
+	 * 19.12.2026 (owner): «Всегда можно справа ухватиться и перетащить» — the handle on the right of a card (⋮⋮) is
+	 * always there: pulled, it drags the card; tapped, it opens the card's sheet (note and dose) as ⋯ did. The way of
+	 * block handles in editors: one place for «move» and «more».
+	 */
+	let grab: { x: number; y: number; list: ListName; id: number; ids: number[]; moved: boolean } | null = null;
+	function grabDown(e: PointerEvent, list: ListName, id: number, ids: number[]) {
+		if (e.button) return;
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		grab = { x: e.clientX, y: e.clientY, list, id, ids, moved: false };
+	}
+	function grabMove(e: PointerEvent) {
+		if (!grab) return;
+		if (!grab.moved) {
+			if (Math.abs(e.clientY - grab.y) < 6 && Math.abs(e.clientX - grab.x) < 6) return;
+			grab.moved = true;
+			expanded = null;
+			drag = { list: grab.list, id: grab.id, ids: grab.ids };
+		}
+		dragMove(e);
+	}
+	/** true — it was a drag, the click that follows is not a tap */
+	function grabUp(): boolean {
+		const moved = !!grab?.moved;
+		grab = null;
+		if (moved) dragEnd();
+		return moved;
+	}
+	let grabbed = false;
 	async function dragEnd() {
 		if (!drag || !week) return (drag = undefined);
-		const order = mergeOrder(week.practices.map((p) => p.id), drag.ids);
+		// in «🌐» only the moved card's tab changed: the other tabs' places in the common order stay
+		const g = groupOf(drag.id);
+		const moved = allTabs ? drag.ids.filter((id) => groupOf(id) === g) : drag.ids;
+		const order = mergeOrder(week.practices.map((p) => p.id), moved);
 		drag = undefined;
 		const pos = new Map(order.map((id, i) => [id, i]));
 		week.practices = [...week.practices].sort((a, b) => (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0));
@@ -1298,7 +1349,14 @@
 			<div class="st-row" role="tablist" aria-label="Вкладки навыков">
 				{#each strip as t (t.id)}
 					{@const left = leftIn(t.id)}
-					<button role="tab" aria-selected={t.id === activeTab} class:on={t.id === activeTab} onclick={() => pickTab(t.id)}
+					<button
+						role="tab"
+						aria-selected={t.id === activeTab}
+						class:on={t.id === activeTab}
+						class:all={t.id === ALL_TAB}
+						aria-label={t.id === ALL_TAB ? `Все навыки${left ? `, осталось ${left}` : ''}` : undefined}
+						title={t.id === ALL_TAB ? 'Все навыки' : undefined}
+						onclick={() => pickTab(t.id)}
 						>{t.name}{#if left}<span class="st-n" aria-label="осталось {left}">{left}</span>{/if}</button
 					>
 				{/each}
@@ -1367,7 +1425,7 @@
 		{/if}
 	{/if}
 
-	{#if strip.length && day.planned && !skillsHere}
+	{#if strip.length && !allTabs && day.planned && !skillsHere}
 		<p class="empty-day">Во вкладке «{strip.find((t) => t.id === activeTab)?.name}» на {viewDay === today ? 'сегодня' : 'этот день'} ничего не запланировано</p>
 	{/if}
 
@@ -1872,7 +1930,24 @@
 			onpointercancel={dragEnd}><GripVertical size={22} /></button
 		>
 	{:else}
-		<button class="more-btn" aria-label={label} title="Заметка и доза" onclick={open}><Ellipsis size={20} /></button>
+		{#if list === 'tree'}
+			<button class="more-btn" aria-label={label} title="Заметка и доза" onclick={open}><Ellipsis size={20} /></button>
+		{:else}
+			<button
+				class="more-btn grip"
+				aria-label="{label}; потяните — переставить"
+				title="Тап — заметка и доза; потяните — переставить"
+				onpointerdown={(e) => grabDown(e, list, p.id, ids)}
+				onpointermove={grabMove}
+				onpointerup={() => (grabbed = grabUp())}
+				onpointercancel={() => (grabbed = grabUp())}
+				onclick={(e) => {
+					e.stopPropagation();
+					if (grabbed) return (grabbed = false);
+					open();
+				}}><GripVertical size={20} /></button
+			>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -2565,7 +2640,8 @@
 		position: relative;
 	}
 	/* Spec 006: a day card is not one big button — the box marks, the text opens the day note */
-	.more-btn.handle {
+	.more-btn.handle,
+	.more-btn.grip {
 		touch-action: none;
 		font-size: 22px;
 		cursor: grab;

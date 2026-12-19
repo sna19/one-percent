@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayTitle, doseHint, habitHorizon, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from './today.js';
+import { byTabs, clampToGroup, dayTitle, doseHint, habitHorizon, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from './today.js';
 import type { PracticeView } from './types.js';
 
 const P = (o: Partial<PracticeView> & { id: number; goalId: number }): PracticeView => ({
@@ -134,5 +134,31 @@ describe('10.12.2026: the habit\'s horizon', () => {
 	it('counts toward ~66 repetitions, then says it usually runs by itself', () => {
 		expect(habitHorizon(23)).toMatch(/^Повторений: 23 из ~66/);
 		expect(habitHorizon(70)).toMatch(/^Повторений: 70\. Обычно/);
+	});
+});
+
+describe('«🌐» — all the skills (19.12.2026)', () => {
+	const ps = [
+		{ id: 1, goalTabId: 2 },
+		{ id: 2, goalTabId: null },
+		{ id: 3, goalTabId: 1 },
+		{ id: 4, goalTabId: 2 },
+		{ id: 5, goalTabId: 1 }
+	];
+	const strip = [{ id: 2 }, { id: 1 }, { id: REST_TAB }];
+	const tabIds = new Set([1, 2]);
+	it('goes by the tabs’ order, then by the practices’ own; «Остальное» last', () => {
+		expect(byTabs(ps, (p) => p, strip, tabIds, [5, 4, 3, 2, 1]).map((p) => p.id)).toEqual([4, 1, 5, 3, 2]);
+		expect(byTabs(ps, (p) => p, strip, tabIds, [1, 2, 3, 4, 5]).map((p) => p.id)).toEqual([1, 4, 3, 5, 2]);
+	});
+	it('a dragged card stays among its tab’s cards', () => {
+		const ids = [1, 4, 3, 5, 2];
+		const g = (id: number) => tabOf(ps.find((p) => p.id === id)!, tabIds);
+		// 3 (tab 1) pulled to the very top lands first of tab 1; pulled to the bottom — last of tab 1
+		expect(clampToGroup(ids, 3, 0, g)).toBe(2);
+		expect(clampToGroup(ids, 3, 4, g)).toBe(3);
+		expect(clampToGroup(ids, 1, 1, g)).toBe(1);
+		// alone in its tab — it does not move
+		expect(clampToGroup(ids, 2, 0, g)).toBe(4);
 	});
 });

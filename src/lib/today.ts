@@ -114,6 +114,40 @@ export function skillTabStrip(tabs: { id: number; name: string }[], practices: P
 	return practices.some((p) => tabOf(p, ids) === REST_TAB) ? [...tabs, { id: REST_TAB, name: 'Остальное' }] : tabs;
 }
 
+/**
+ * 19.12.2026 (owner): «Добавь первой группу Все и покажи все навыки из всех групп. Все можешь сделать как имоджи…
+ * Порядок определяется по порядку групп, а затем внутри группы». Not a stored tab: the strip puts it first.
+ */
+export const ALL_TAB = -1;
+export const ALL_TAB_LABEL = '🌐';
+
+/** «Все»: by the strip's order of tabs («Остальное» last), then by the practices' own order within a tab. */
+export function byTabs<T>(items: T[], pOf: (x: T) => Pick<PracticeView, 'id' | 'goalTabId'>, strip: { id: number }[], tabIds: Set<number>, order: number[]): T[] {
+	const rank = new Map(strip.map((t, i) => [t.id, i]));
+	const pos = new Map(order.map((id, i) => [id, i]));
+	const key = (x: T) => {
+		const p = pOf(x);
+		return [rank.get(tabOf(p, tabIds)) ?? strip.length, pos.get(p.id) ?? 0];
+	};
+	return [...items].sort((a, b) => {
+		const [ra, pa] = key(a);
+		const [rb, pb] = key(b);
+		return ra - rb || pa - pb;
+	});
+}
+
+/**
+ * Where a dragged card may land in «Все»: within its own tab only (a skill's tab is its goal's — a drag does not move
+ * goals). `to` is the index among the others; returns it clamped to the run of cards of the same tab.
+ */
+export function clampToGroup(ids: number[], id: number, to: number, groupOf: (id: number) => number): number {
+	const others = ids.filter((x) => x !== id);
+	const g = groupOf(id);
+	const idx = others.map((x, i) => (groupOf(x) === g ? i : -1)).filter((i) => i >= 0);
+	if (!idx.length) return ids.indexOf(id);
+	return Math.max(idx[0], Math.min(to, idx[idx.length - 1] + 1));
+}
+
 /** 10.12.2026: the average number of repetitions before a habit runs by itself (Lally 2010, Singh 2024) */
 export const HABIT_REPS = 66;
 

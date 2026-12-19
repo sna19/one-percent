@@ -5,12 +5,13 @@
 	import Sheet from './Sheet.svelte';
 	import { sortable } from './sortable.js';
 	import { colorOf } from './palette.js';
-	import { REST_TAB } from './today.js';
+	import { ALL_TAB_LABEL, REST_TAB } from './today.js';
 	import type { SkillTab } from './types.js';
 
 	/**
-	 * 9.12.2026 — the tabs of «Навыки»: add, rename, drag (the first is the main one), delete; and which goal is in
-	 * which tab. A goal in no tab is in «Остальное». Every change is saved at once.
+	 * 9.12.2026 — the tabs of «Навыки»: add, rename, drag, delete; and which goal is in which tab. A goal in no tab is
+	 * in «Остальное». Every change is saved at once. 19.12.2026: the screen opens on the tab last left, «🌐» (all) is
+	 * always first; the handle is on the right, as on the skill cards.
 	 */
 	interface Props {
 		tabs: SkillTab[];
@@ -67,7 +68,7 @@
 </script>
 
 <Sheet title="Вкладки навыков" {onclose} tall>
-	<p class="hint">Первая вкладка — главная: «Навыки» открываются на ней. Порядок — перетаскиванием за ≡.</p>
+	<p class="hint">Порядок — за ⋮⋮ справа; в нём же навыки идут во вкладке {ALL_TAB_LABEL} (все). «Навыки» открываются там, где вы остановились.</p>
 	<ul
 		class="tabs"
 		use:sortable={{
@@ -78,12 +79,11 @@
 			}
 		}}
 	>
-		{#each shown as t, i (t.id)}
+		{#each shown as t (t.id)}
 			<li data-id={t.id}>
-				<span class="handle" data-handle aria-label="Перетащить" title="Перетащить"><GripVertical size={20} /></span>
 				<input value={t.name} aria-label="Название вкладки" maxlength="40" onchange={(e) => rename(t, e.currentTarget.value)} />
-				{#if i === 0}<span class="main">главная</span>{/if}
 				<button class="icon" aria-label="Убрать вкладку «{t.name}»" title="Убрать" onclick={() => remove(t)}><Trash2 size={20} /></button>
+				<span class="handle" data-handle aria-label="Перетащить «{t.name}»" title="Перетащить"><GripVertical size={20} /></span>
 			</li>
 		{/each}
 	</ul>
@@ -157,10 +157,6 @@
 		border-radius: 10px;
 		background: var(--surface);
 		color: var(--text);
-	}
-	.main {
-		font-size: 12px;
-		color: var(--muted);
 	}
 	.icon {
 		display: grid;
