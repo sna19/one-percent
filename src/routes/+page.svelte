@@ -15,7 +15,8 @@
 		type Lens
 	} from '#lib/groups.js';
 	import { cacheWeek, cachedWeek, enqueue, enqueueDayNote, enqueueNote, flush, pending, pendingDayNotes, pendingNotes } from '#lib/store.js';
-	import { ALL_TAB, ALL_TAB_LABEL, byTabs, clampToGroup, dayTitle, doseHint, mergeOrder, moveTo, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from '#lib/today.js';
+	import WeekMeter from '#lib/WeekMeter.svelte';
+	import { ALL_TAB, ALL_TAB_LABEL, byTabs, clampToGroup, weekProgress, dayTitle, doseHint, mergeOrder, moveTo, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from '#lib/today.js';
 	import SkillTabsSheet from '#lib/SkillTabsSheet.svelte';
 	import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
 	import Anchor from '@lucide/svelte/icons/anchor';
@@ -414,7 +415,8 @@
 					level: levelOf(depth(a, p)),
 					progress: p.tapStep ? Math.min(1, (a ?? 0) / p.normDose) : undefined,
 					caption: auto ? `${st.checked} из ${st.total}` : p.tapStep ? `${a ?? 0} из ${p.normDose} ${p.unit}` : a && !counts(a, p) ? `${a} из ${p.normDose} ${p.unit}` : a ? `${a} ${p.unit}` : volCaption(p) || doseHint(p),
-					week: days.map((d) => ({ date: d, level: levelOf(depth(amountOf(p.id, d), p)), planned: isPlanned(p.id, d) }))
+					week: days.map((d) => ({ date: d, level: levelOf(depth(amountOf(p.id, d), p)), planned: isPlanned(p.id, d) })),
+					weekly: weekProgress(p.weekTarget, days, today, (d) => amountOf(p.id, d))
 				};
 			});
 	});
@@ -1689,6 +1691,11 @@
 					{#if more > 0}<a class="obj more-steps" href="/settings/goal/{p.goalId}?from={tab}">и ещё {more}</a>{/if}
 				</div>
 			{/if}
+			{#if p.weekTarget && list !== 'tree'}
+				{@const wp = weekProgress(p.weekTarget, days, today, (d) => amountOf(p.id, d))}
+				<!-- 19.12.2026: the week's target — the skill's main measure (150 мин аэробики) -->
+				{#if wp}<div class="cweek"><WeekMeter w={wp} unit={p.unit} color={p.color} /></div>{/if}
+			{/if}
 			{#if (p.anchor || p.edge) && list !== 'tree'}
 				<!-- 10.12.2026: the cue (if — then) and the hard point the practice works on now -->
 				<div class="cedge">
@@ -2444,6 +2451,21 @@
 		background: var(--surface);
 		color: var(--text);
 		text-decoration: none;
+	}
+	.cweek {
+		grid-column: 1 / -1;
+		margin-top: 8px;
+	}
+	/* a filled card (the day's norm done): the bar in white inks over the practice's colour */
+	.card[data-depth='1'] .cweek,
+	.card[data-depth='1.5'] .cweek {
+		--wm-fill: #fff;
+		--wm-text: #fff;
+		--wm-muted: rgb(255 255 255 / 0.82);
+		--wm-track: rgb(255 255 255 / 0.28);
+		--wm-tick: color-mix(in oklab, var(--c-light) 78%, black);
+		--wm-pace: #111;
+		--wm-rim: #fff;
 	}
 	.cedge {
 		grid-column: 1 / -1;

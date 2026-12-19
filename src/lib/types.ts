@@ -37,6 +37,8 @@ export interface PracticeView {
 	goalTabId?: number | null;
 	/** 9.12.2026: a counter — a tap adds this much (a glass of water); null — a tap sets the norm */
 	tapStep?: number | null;
+	/** 19.12.2026: the week's target in the unit (150 мин); null — none */
+	weekTarget?: number | null;
 	/** 10.12.2026: «Сейчас работаю над» — the hard point at the edge; '' — none */
 	edge?: string;
 	/** 10.12.2026: the cue «после кофе» / «если 7:30 — …»; '' — none */

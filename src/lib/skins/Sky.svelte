@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WeekMeter from '../WeekMeter.svelte';
 	import { colorOf } from '../palette.js';
 	import { hash, press, type SkillItem, tapLabel } from './skins.js';
 	import type { PracticeView } from '../types.js';
@@ -71,6 +72,7 @@
 					</svg>
 				</button>
 				<button class="name" onclick={() => onopen(it.p)}>{it.p.title}{#if it.bonus}<i> · бонус</i>{/if}</button>
+				{#if it.weekly}<div class="wk"><WeekMeter w={it.weekly} unit={it.p.unit} color={it.p.color} compact /></div>{/if}
 			</div>
 		{/each}
 	{/if}
@@ -185,6 +187,21 @@
 		50% {
 			transform: scale(1.18) rotate(12deg);
 		}
+	}
+	/* 19.12.2026: the week's target under the star's name, in the sky's light inks */
+	.wk {
+		position: absolute;
+		top: 56px;
+		left: 0;
+		width: 84px;
+		transform: translateX(-50%);
+		--wm-text: rgb(255 255 255 / 0.92);
+		--wm-muted: rgb(255 255 255 / 0.6);
+		--wm-track: rgb(255 255 255 / 0.16);
+		--wm-tick: rgb(0 0 0 / 0.55);
+		--wm-pace: #fff;
+		--wm-rim: rgb(0 0 0 / 0.7);
+		pointer-events: none;
 	}
 	.name {
 		position: absolute;

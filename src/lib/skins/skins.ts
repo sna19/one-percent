@@ -1,5 +1,6 @@
 import type { DateStr } from '../dates.js';
 import type { PracticeView } from '../types.js';
+import type { WeekProgress } from '../today.js';
 
 /**
  * How the skills of the day are drawn (owner 8.12.2026: «текущий дизайн навыков — прямоугольники — отбивают желание
@@ -53,6 +54,8 @@ export interface SkillItem {
 	progress?: number;
 	/** the week, Sunday first: the level and whether it was planned */
 	week: { date: DateStr; level: Level; planned: boolean }[];
+	/** 19.12.2026: the week's target and the week's sum (150 мин аэробики); absent — no target */
+	weekly?: WeekProgress | null;
 }
 
 /** a small stable number of an id: the same jitter for a star every day */

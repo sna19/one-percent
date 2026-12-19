@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byTabs, clampToGroup, dayTitle, doseHint, habitHorizon, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from './today.js';
+import { byTabs, clampToGroup, weekProgress, dayTitle, doseHint, habitHorizon, REST_TAB, skillTabStrip, tabOf, tapAmount, todayLists } from './today.js';
 import type { PracticeView } from './types.js';
 
 const P = (o: Partial<PracticeView> & { id: number; goalId: number }): PracticeView => ({
@@ -160,5 +160,21 @@ describe('«🌐» — all the skills (19.12.2026)', () => {
 		expect(clampToGroup(ids, 1, 1, g)).toBe(1);
 		// alone in its tab — it does not move
 		expect(clampToGroup(ids, 2, 0, g)).toBe(4);
+	});
+});
+
+describe('the week’s target — 150 мин (19.12.2026)', () => {
+	const days = ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19'];
+	const marks: Record<string, number> = { '2026-12-13': 30, '2026-12-15': 45, '2026-12-16': 12.5 };
+	const a = (d: string) => marks[d];
+	it('sums the week; the pace mark goes evenly through today', () => {
+		expect(weekProgress(150, days, '2026-12-16', a)).toEqual({ done: 87.5, target: 150, pace: (150 * 4) / 7, elapsed: 4, current: true });
+		// a past week — judged whole; a future one — no pace yet
+		expect(weekProgress(150, days, '2026-12-25', a)!.pace).toBe(150);
+		expect(weekProgress(150, days, '2026-12-01', a)!.pace).toBe(0);
+	});
+	it('no target — nothing to draw', () => {
+		expect(weekProgress(null, days, '2026-12-16', a)).toBeNull();
+		expect(weekProgress(0, days, '2026-12-16', a)).toBeNull();
 	});
 });

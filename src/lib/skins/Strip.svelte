@@ -1,4 +1,5 @@
 <script lang="ts">
+	import WeekMeter from '../WeekMeter.svelte';
 	import { colorOf } from '../palette.js';
 	import { press, type Level, type SkillItem, tapLabel } from './skins.js';
 	import type { PracticeView } from '../types.js';
@@ -38,6 +39,7 @@
 				<button class="name" onclick={() => onopen(it.p)}>
 					<span class="t">{it.p.title}</span>
 					<small>{it.bonus ? 'бонус · ' : ''}{it.caption}</small>
+				{#if it.weekly}<WeekMeter w={it.weekly} unit={it.p.unit} color={it.p.color} compact />{/if}
 				</button>
 				<span class="days">
 					{#each it.week as w (w.date)}

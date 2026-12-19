@@ -75,6 +75,8 @@
 	let edge = $state(p0.edge ?? '');
 	let anchor = $state(p0.anchor ?? '');
 	let tapStep = $state(String(p0.tapStep ?? 1));
+	// 19.12.2026: the week's target — «150 мин аэробики в неделю»; '' — none
+	let weekTarget = $state(p0.weekTarget ? String(p0.weekTarget) : '');
 	let days = $state<number[]>(parseDays(p0.defaultDays));
 	let showNoteFull = $state(p0.showNoteFull);
 	let checklistMarks = $state(p0.checklistMarks);
@@ -93,6 +95,7 @@
 			minDose,
 			normDose,
 			tapStep: counter ? tapStep.trim() || '1' : '',
+			weekTarget: weekTarget.trim(),
 			edge,
 			anchor,
 			defaultDays: days,
@@ -210,6 +213,8 @@
 		{#if counter}
 			<label class="tap-step">По <input class="step" bind:value={tapStep} inputmode="decimal" oninput={changed} /> {unit} за касание — как стакан воды</label>
 		{/if}
+		<label class="tap-step">Цель на неделю <input class="step wt" bind:value={weekTarget} inputmode="decimal" placeholder="—" oninput={changed} /> {unit}</label>
+		<p class="hint">Когда навык меряется неделей: 150 мин аэробики (норма ВОЗ), 2 силовые. На «Навыках» под ним — полоса недели: сколько набрано, где надо быть сегодня по графику, сколько осталось. Пусто — без цели.</p>
 	</div>
 
 	<!-- 10.12.2026: quality, not only the amount — one hard point per session; a cue in the form «if X — then Y» -->

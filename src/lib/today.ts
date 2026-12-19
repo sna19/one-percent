@@ -148,6 +148,29 @@ export function clampToGroup(ids: number[], id: number, to: number, groupOf: (id
 	return Math.max(idx[0], Math.min(to, idx[idx.length - 1] + 1));
 }
 
+/**
+ * 19.12.2026 (owner): «Моя недельная цель по аэробике — 150 мин… главный показатель этого навыка». The week's sum
+ * against the target, and where the week should be by now if spread evenly (`pace`, through `today`): the mark on the
+ * bar. A past week is judged whole, a future one has no pace yet.
+ */
+export interface WeekProgress {
+	done: number;
+	target: number;
+	/** the even share of the target by the end of today */
+	pace: number;
+	/** days of the week gone, today included: 0–7 */
+	elapsed: number;
+	/** the week holds today: the pace mark is shown (a past week is judged whole, a future one has not begun) */
+	current: boolean;
+}
+
+export function weekProgress(target: number | null | undefined, days: DateStr[], today: DateStr, amountOf: (d: DateStr) => number | null | undefined): WeekProgress | null {
+	if (!target || target <= 0 || !days.length) return null;
+	const done = Math.round(days.reduce((s, d) => s + (amountOf(d) ?? 0), 0) * 100) / 100;
+	const elapsed = days.filter((d) => d <= today).length;
+	return { done, target, pace: (target * elapsed) / days.length, elapsed, current: days.includes(today) };
+}
+
 /** 10.12.2026: the average number of repetitions before a habit runs by itself (Lally 2010, Singh 2024) */
 export const HABIT_REPS = 66;
 

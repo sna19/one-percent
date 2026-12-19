@@ -101,6 +101,11 @@ export const practices = sqliteTable('practices', {
 	volumeDoneOn: text('volume_done_on'),
 	/** 9.12.2026: a counter (water — a glass a tap): a tap adds this much instead of setting the norm; null — as usual */
 	tapStep: real('tap_step'),
+	/**
+	 * 19.12.2026: the week's target in the practice's unit — «150 мин аэробики в неделю» (WHO); null — none. The skill's
+	 * main measure: the week's sum against it, drawn on «Навыки» as a bar with the pace mark.
+	 */
+	weekTarget: real('week_target'),
 	/** 10.12.2026: what the practice works on now — the hard point at the edge of the skill; changed on the retro */
 	edge: text('edge').notNull().default(''),
 	/** 10.12.2026: the cue — «после утреннего кофе», «если 7:30 — …»; text only, no reminders */
