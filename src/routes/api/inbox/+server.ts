@@ -12,6 +12,7 @@ import {
 	editItem,
 	listInbox,
 	restoreItem,
+	setShowOn,
 	toDayNote,
 	toNewGoal,
 	toNewPractice,
@@ -70,6 +71,9 @@ export async function POST({ request }) {
 			case 'done':
 			case 'delete':
 				closeItem(db, int(b.id), b.action === 'done' ? 'done' : 'deleted');
+				break;
+			case 'showOn':
+				setShowOn(db, int(b.id), b.place ?? null);
 				break;
 			case 'restore':
 				restoreItem(db, int(b.id));

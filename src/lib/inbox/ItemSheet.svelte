@@ -8,6 +8,7 @@
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import FolderIcon from '@lucide/svelte/icons/folder';
+	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import GoalImage from '../GoalImage.svelte';
 	import DayIcon from '../DayIcon.svelte';
 	import PracticeTree from '../PracticeTree.svelte';
@@ -139,6 +140,14 @@
 		await saveText();
 		await inbox.move([item], id);
 	}
+	// 19.12.2026: shown at the top of «Давление» as well — reminders and hypotheses to read before a reading
+	// svelte-ignore state_referenced_locally
+	let onPressure = $state(item.showOn === 'pressure');
+	async function togglePressure() {
+		onPressure = !onPressure;
+		await saveText();
+		await inbox.pin(item, onPressure ? 'pressure' : null);
+	}
 	async function createAndPut() {
 		error = null;
 		try {
@@ -211,6 +220,11 @@
 						<button disabled={busy} onclick={() => (step = 'folder')}>
 							{#if folder}<GoalImage kind={folder.imageKind} value={folder.imageValue} color={folder.color} title={folder.name} size={20} />{:else}<FolderIcon size={20} />{/if}
 							Папка: {folder?.name ?? 'нет'}
+						</button>
+					</li>
+					<li>
+						<button disabled={busy} aria-pressed={onPressure} onclick={togglePressure}>
+							<HeartPulse size={20} />Показывать в «Давлении»{#if onPressure}<Check size={18} class="on" />{/if}
 						</button>
 					</li>
 					<li><button disabled={busy} onclick={() => (step = 'practice')}><FilePen size={20} />В заметку практики</button></li>
@@ -391,6 +405,10 @@
 	.row {
 		gap: 8px;
 		min-height: 44px;
+	}
+	.actions :global(.on) {
+		margin-left: auto;
+		color: var(--link);
 	}
 	.row small {
 		color: var(--muted);

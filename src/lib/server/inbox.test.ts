@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { openDb } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { goals, planItems, practices } from './schema.js';
-import { createFolder, deleteFolder, moveItems, updateFolder, closeItem, createItem, dayChoices, editItem, listInbox, openCount, restoreItem, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
+import { createFolder, deleteFolder, moveItems, updateFolder, closeItem, createItem, dayChoices, editItem, listInbox, openCount, restoreItem, setShowOn, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
 import { goalSteps } from './steps.js';
 import { plainToDoc, sortFolders, sortItems } from '../inbox.js';
 import { applySource } from './plan.js';
@@ -148,3 +148,29 @@ describe('inbox folders (30.11.2026)', () => {
 	});
 });
 
+
+describe('inbox items shown on «Давление» (19.12.2026)', () => {
+	it('written marked, marked and unmarked later; updatedAt stays; unknown screens refused', () => {
+		const { db, add } = setup();
+		const a = add('гипотеза: соль вечером поднимает утреннее');
+		expect(a.showOn).toBeNull();
+		const b = createItem(db, { clientId: 'client-pinned-xxxx', text: plainToDoc('напоминание'), createdAt: new Date().toISOString(), showOn: 'pressure' });
+		expect(b.showOn).toBe('pressure');
+		expect(() => createItem(db, { clientId: 'client-bad-xxxxx', text: plainToDoc('x'), createdAt: new Date().toISOString(), showOn: 'mars' })).toThrow();
+
+		setShowOn(db, a.id!, 'pressure');
+		let open = listInbox(db).open;
+		expect(open.filter((i) => i.showOn === 'pressure').map((i) => i.id).sort()).toEqual([a.id, b.id].sort());
+		expect(open.find((i) => i.id === a.id)!.updatedAt).toBe(a.updatedAt);
+
+		setShowOn(db, b.id!, null);
+		open = listInbox(db).open;
+		expect(open.filter((i) => i.showOn === 'pressure').map((i) => i.id)).toEqual([a.id]);
+		expect(() => setShowOn(db, a.id!, 'mars')).toThrow();
+
+		// sorted or closed — off the open list, so off «Давление» too
+		closeItem(db, a.id!, 'done');
+		expect(listInbox(db).open.filter((i) => i.showOn === 'pressure')).toHaveLength(0);
+		expect(() => setShowOn(db, a.id!, null)).toThrow();
+	});
+});

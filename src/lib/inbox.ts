@@ -4,6 +4,10 @@ import type { NoteDoc, NoteNode } from './note.js';
 
 export type InboxStatus = 'open' | 'done' | 'processed' | 'deleted';
 
+/** 19.12.2026 — a screen an inbox item may also be shown on, at its top: «Давление» (reminders, hypotheses) */
+export const SHOW_PLACES = ['pressure'] as const;
+export type ShowPlace = (typeof SHOW_PLACES)[number];
+
 export interface InboxItemView {
 	id: number | null;
 	/** made on the device; the server keeps it, so a replayed offline write is not duplicated */
@@ -16,6 +20,8 @@ export interface InboxItemView {
 	target: string | null;
 	/** the folder it lies in; null or absent — without one */
 	folderId?: number | null;
+	/** also shown at the top of this screen; null or absent — only here */
+	showOn?: ShowPlace | null;
 	/** only on the device: written offline, not on the server yet */
 	pending?: boolean;
 }

@@ -16,6 +16,7 @@
 	import Chart from '#lib/pressure/Chart.svelte';
 	import ReadingForm from '#lib/pressure/ReadingForm.svelte';
 	import DayFactors from '#lib/pressure/DayFactors.svelte';
+	import PinnedNotes from '#lib/inbox/PinnedNotes.svelte';
 	import { keyOf, nav } from '#lib/nav.svelte.js';
 	import { addDays, todayStr } from '#lib/dates.js';
 	import { bp, EVENT_PRESETS, effects, inTarget, isVeryHigh, over, periodFrom, PERIODS, sittings, SLOT_LABEL, summary, TARGET, thresholdLabel, valueLabel, type Avg, type BpDay, type BpEvent, type Factor, type FactorValue, type Period, type Reading, type ReadingInput, type Sitting, type Slot } from '#lib/pressure.js';
@@ -331,6 +332,9 @@
 		</TopBar>
 
 		{#if error}<p class="err" role="alert">{error}</p>{/if}
+
+		<!-- 19.12.2026: inbox items marked «Показывать в «Давлении»» — reminders, hypotheses to prove or reject -->
+		<PinnedNotes place="pressure" {today} title="Заметки" placeholder="Напоминание или гипотеза…" />
 
 		<section class="card">
 			<div class="today">

@@ -1,5 +1,5 @@
 import { cacheInbox, cachedInbox, dropInbox, enqueueInbox, flush, pendingInbox } from '../store.js';
-import { joinDoc, plainToDoc, type InboxFolderView, type InboxItemView } from '../inbox.js';
+import { joinDoc, plainToDoc, type InboxFolderView, type InboxItemView, type ShowPlace } from '../inbox.js';
 import { isEmptyNote, type NoteDoc } from '../note.js';
 import type { DateStr } from '../dates.js';
 
@@ -80,10 +80,10 @@ class Inbox {
 	 * Quick capture: into the list at once, then the queue, then the server when there is network. The text is plain
 	 * (the capture sheet) or a formatted note (the inbox's write field, 12.12.2026).
 	 */
-	async add(text: string | NoteDoc, folderId: number | null = null) {
+	async add(text: string | NoteDoc, folderId: number | null = null, showOn: ShowPlace | null = null) {
 		const doc = typeof text === 'string' ? plainToDoc(text) : joinDoc('', text);
 		if (isEmptyNote(doc)) return;
-		const w = { clientId: newId(), text: doc, createdAt: new Date().toISOString(), folderId };
+		const w = { clientId: newId(), text: doc, createdAt: new Date().toISOString(), folderId, ...(showOn ? { showOn } : {}) };
 		this.open = [{ id: null, ...w, updatedAt: w.createdAt, status: 'open', closedAt: null, target: null, pending: true }, ...this.open];
 		const f = this.folders.find((x) => x.id === folderId);
 		this.say(f ? `В папке «${f.name}»` : 'Во входящих');
@@ -116,6 +116,18 @@ class Inbox {
 			await this.act({ action: 'move', ids, folderId });
 			const f = this.folders.find((x) => x.id === folderId);
 			this.say(f ? `В папке «${f.name}»` : 'Без папки');
+		} catch (e) {
+			this.error = (e as Error).message;
+		}
+		await this.load();
+	}
+
+	/** Show an item at the top of another screen as well (19.12.2026), or stop: at once on the screen, then on the server. */
+	async pin(item: InboxItemView, place: ShowPlace | null) {
+		if (item.id === null) return (this.error = 'Запись ещё не отправлена: отметить её можно, когда будет связь');
+		this.open = this.open.map((i) => (i.id === item.id ? { ...i, showOn: place } : i));
+		try {
+			await this.act({ action: 'showOn', id: item.id, place });
 		} catch (e) {
 			this.error = (e as Error).message;
 		}

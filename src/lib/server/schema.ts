@@ -218,7 +218,9 @@ export const inboxItems = sqliteTable('inbox_items', {
 	status: text('status', { enum: ['open', 'done', 'processed', 'deleted'] }).notNull().default('open'),
 	closedAt: text('closed_at'),
 	/** where it was sorted to, for «История»: «Заметка «Всегда»: Итальянский», «Новая цель: …» */
-	target: text('target')
+	target: text('target'),
+	/** 19.12.2026 — shown at the top of another screen as well: null or 'pressure' («Давление») */
+	showOn: text('show_on')
 });
 
 /**

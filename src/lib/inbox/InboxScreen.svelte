@@ -9,6 +9,7 @@
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import GoalImage from '../GoalImage.svelte';
 	import GoalImagePicker from '../GoalImagePicker.svelte';
 	import { palette, paletteKeys } from '../palette.js';
@@ -288,6 +289,7 @@
 		>
 			<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
 			<span class="meta">
+				{#if i.showOn === 'pressure'}<span class="pin" title="Показывается в «Давлении»" aria-label="Показывается в «Давлении»"><HeartPulse size={12} /></span>{/if}
 				{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}
 				{when(sort === 'updated' ? i.updatedAt : i.createdAt)}{#if sort === 'updated' && i.updatedAt !== i.createdAt}{' · изм.'}{/if}
 				{#if i.pending}· не отправлено{/if}
@@ -896,6 +898,12 @@
 		display: block;
 		color: var(--muted);
 		font-size: 12px;
+	}
+	.pin {
+		display: inline-flex;
+		margin-right: 6px;
+		vertical-align: middle;
+		color: var(--link);
 	}
 	.stale {
 		margin-left: 6px;

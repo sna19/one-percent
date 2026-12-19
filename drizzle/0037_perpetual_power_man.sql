@@ -1,0 +1,1 @@
+ALTER TABLE `inbox_items` ADD `show_on` text;

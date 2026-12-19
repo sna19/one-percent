@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, ne } from 'drizzle-orm';
 import { addDays, isDateStr, weekStart, type DateStr } from '../dates.js';
-import { appendTask, docToPlain, splitDoc, type InboxItemView } from '../inbox.js';
+import { appendTask, docToPlain, splitDoc, SHOW_PLACES, type InboxItemView, type ShowPlace } from '../inbox.js';
 import { setting } from './appSettings.js';
 import { isNoteDoc, isEmptyNote, NOTE_MAX, sanitizeLinks, type NoteDoc } from '../note.js';
 import type { Db } from './db.js';
@@ -28,7 +28,8 @@ const view = (r: Row): InboxItemView => ({
 	status: r.status,
 	closedAt: r.closedAt,
 	target: r.target,
-	folderId: r.folderId
+	folderId: r.folderId,
+	showOn: r.showOn as ShowPlace | null
 });
 
 function checkText(text: unknown): NoteDoc {
@@ -45,16 +46,35 @@ const iso = (s: unknown, what: string) => {
 };
 
 /** Idempotent by clientId: the offline queue may send the same write twice. */
-export function createItem(db: Db, b: { clientId: unknown; text: unknown; createdAt: unknown; folderId?: unknown }): InboxItemView {
+export function createItem(
+	db: Db,
+	b: { clientId: unknown; text: unknown; createdAt: unknown; folderId?: unknown; showOn?: unknown }
+): InboxItemView {
 	if (typeof b.clientId !== 'string' || !/^[\w-]{8,64}$/.test(b.clientId)) throw new InputError('Неверный clientId');
 	const doc = checkText(b.text);
 	const at = iso(b.createdAt, 'создания');
+	const showOn = place(b.showOn);
 	db.insert(inboxItems)
 		// written into a folder that was deleted meanwhile (an offline write) — it lies without one
-		.values({ clientId: b.clientId, text: JSON.stringify(doc), createdAt: at, updatedAt: at, folderId: folderOrNull(db, b.folderId) })
+		.values({ clientId: b.clientId, text: JSON.stringify(doc), createdAt: at, updatedAt: at, folderId: folderOrNull(db, b.folderId), showOn })
 		.onConflictDoNothing()
 		.run();
 	return view(db.select().from(inboxItems).where(eq(inboxItems.clientId, b.clientId)).get()!);
+}
+
+// ── shown on another screen (19.12.2026) ────────────────────────────────────
+
+/** Where an item may be shown besides «Входящие» */
+function place(v: unknown): ShowPlace | null {
+	if (v === null || v === undefined) return null;
+	if (!SHOW_PLACES.includes(v as ShowPlace)) throw new InputError('Неизвестный экран');
+	return v as ShowPlace;
+}
+
+/** Mark or unmark. Not a change of the thought: `updatedAt` stays. Sorted items keep the mark but leave every list but «История». */
+export function setShowOn(db: Db, id: number, v: unknown) {
+	item(db, id);
+	db.update(inboxItems).set({ showOn: place(v) }).where(eq(inboxItems.id, id)).run();
 }
 
 // ── folders (30.11.2026) ───────────────────────────────────────────────────

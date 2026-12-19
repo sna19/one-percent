@@ -260,6 +260,13 @@
       "when": 1797364725584,
       "tag": "0036_bp_salt_source",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1797662223055,
+      "tag": "0037_perpetual_power_man",
+      "breakpoints": true
     }
   ]
 }
