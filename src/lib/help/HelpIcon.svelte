@@ -10,6 +10,7 @@
 	import Target from '@lucide/svelte/icons/target';
 	import Shapes from '@lucide/svelte/icons/shapes';
 	import Layers from '@lucide/svelte/icons/layers';
+	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 	import CalendarPlus from '@lucide/svelte/icons/calendar-plus';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Archive from '@lucide/svelte/icons/archive';
@@ -55,6 +56,7 @@
 		star: Star,
 		note: FilePen,
 		grip: GripVertical,
+		map: LayoutDashboard,
 		settings: SettingsIcon,
 		pencil: Pencil,
 		more: Ellipsis,

@@ -59,5 +59,6 @@ export const ICON_NAMES = [
 	'undo',
 	'pin',
 	'regen',
-	'home'
+	'home',
+	'map'
 ] as const;

@@ -5,6 +5,9 @@
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import FolderIcon from '@lucide/svelte/icons/folder';
+	import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+	import { treemap } from '../treemap.js';
+	import { colorOf } from '../palette.js';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -47,11 +50,12 @@
 	const now = $derived(new Date(`${today}T23:59:59`));
 
 	// ── folders ─────────────────────────────────────────────────────────────
-	type View = 'list' | 'tree' | 'folders';
+	type View = 'list' | 'tree' | 'folders' | 'map';
 	const VIEWS: [View, string, typeof ListIcon][] = [
 		['list', 'Списком', ListIcon],
 		['tree', 'Деревом', FolderTree],
-		['folders', 'Папками', LayoutGrid]
+		['folders', 'Папками', LayoutGrid],
+		['map', 'Картой: папка тем больше, чем больше в ней записей', LayoutDashboard]
 	];
 	let view = $state<View>('list');
 	let sort = $state<InboxSort>('created');
@@ -92,6 +96,22 @@
 	const cur = $derived(inbox.current === 'none' ? 'none' : (inbox.folders.find((f) => f.id === inbox.current) ?? null));
 	const shown = $derived(cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(inbox.open, sort));
 
+	/*
+	 * 19.12.2026 (owner): «дополнительный вид TreeMap, и он будет по размерам папок… текст должен быть видимый и
+	 * контрастный, хороший шрифт и удобное нажатие и переход. После перехода — заходим в обычный список». The open
+	 * records' folders as rectangles by their number of records; a tap goes into the folder's list, «‹ Все» — back here.
+	 * The colour is a tint of the folder's own over the card, the text the screen's: contrast in both themes.
+	 */
+	type MapEntry = { key: number | 'none'; name: string; color: string; folder: InboxFolderView | null; n: number };
+	let mapW = $state(0);
+	const mapH = $derived(Math.round(Math.max(320, Math.min(560, mapW * 1.15))));
+	const MAP_GAP = 4;
+	const mapEntries = $derived<MapEntry[]>([
+		...folders.map((f) => ({ key: f.id, name: f.name, color: f.color, folder: f, n: inbox.open.filter((i) => i.folderId === f.id).length })),
+		{ key: 'none' as const, name: 'Без папки', color: 'slate', folder: null, n: loose.length }
+	]);
+	const mapCells = $derived(treemap(mapEntries, (e) => e.n, mapW, mapH));
+	const emptyFolders = $derived(mapEntries.filter((e) => !e.n && e.folder));
 	function setView(v: View) {
 		view = v;
 		inbox.current = null;
@@ -378,6 +398,49 @@
 			<button class="tile new" onclick={() => edit(null)}><span class="plain"><FolderPlus size={22} /></span><span class="tn">Новая папка</span></button>
 		</li>
 	</ul>
+{:else if view === 'map'}
+	{#if inbox.open.length}
+		<div class="tmap" bind:clientWidth={mapW} style:height="{mapH}px" role="group" aria-label="Папки по числу записей">
+			{#each mapCells as c (c.item.key)}
+				{@const e = c.item}
+				{@const w = c.w - MAP_GAP}
+				{@const h = c.h - MAP_GAP}
+				{@const size = w >= 150 && h >= 110 ? 'big' : w >= 84 && h >= 60 ? 'mid' : 'small'}
+				<button
+					class="cell {size}"
+					class:over={over === e.key}
+					style="left:{c.x + MAP_GAP / 2}px;top:{c.y + MAP_GAP / 2}px;width:{w}px;height:{h}px;--c-light:{colorOf(e.color).light};--c-dark:{colorOf(e.color).dark}"
+					aria-label="{e.name}: {e.n}"
+					title="{e.name}: {e.n}"
+					ondragover={(ev) => dragOver(ev, e.key)}
+					ondragleave={() => (over = null)}
+					ondrop={(ev) => drop(ev, e.key)}
+					onclick={() => (inbox.current = e.key)}
+				>
+					{#if size !== 'small'}
+						<span class="cn">
+							{#if size === 'big'}{#if e.folder}<GoalImage kind={e.folder.imageKind} value={e.folder.imageValue} color={e.folder.color} title={e.folder.name} size={22} soft />{:else}<FolderIcon size={20} />{/if}{/if}
+							<span class="cname">{e.name}</span>
+						</span>
+					{:else if h >= 44}
+						<span class="cname tiny">{e.name}</span>
+					{/if}
+					<span class="cc">{e.n}</span>
+				</button>
+			{/each}
+		</div>
+		{#if emptyFolders.length}
+			<div class="empties" aria-label="Пустые папки">
+				{#each emptyFolders as e (e.key)}
+					<button class="chip-btn" class:over={over === e.key} ondragover={(ev) => dragOver(ev, e.key)} ondragleave={() => (over = null)} ondrop={(ev) => drop(ev, e.key)} onclick={() => (inbox.current = e.key)}>
+						{#if e.folder}<GoalImage kind={e.folder.imageKind} value={e.folder.imageValue} color={e.folder.color} title={e.folder.name} size={16} soft />{/if}{e.name}
+					</button>
+				{/each}
+			</div>
+		{/if}
+	{:else}
+		<p class="empty">Входящие пусты. Запиши мысль — разберёшь потом.</p>
+	{/if}
 {:else if view === 'tree' && folders.length}
 	{#each folders as f (f.id)}
 		{@const list = itemsOf(f.id)}
@@ -592,6 +655,118 @@
 	.over {
 		outline: 2px dashed var(--text);
 		outline-offset: 2px;
+	}
+	.tmap {
+		position: relative;
+		margin: 0 -2px 12px;
+	}
+	.cell {
+		position: absolute;
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		gap: 4px;
+		padding: 10px 12px;
+		border: none;
+		border-top: 4px solid var(--c-light);
+		border-radius: 12px;
+		background: color-mix(in srgb, var(--c-light) 16%, var(--surface));
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		overflow: hidden;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+		transition: transform 0.12s ease, filter 0.12s ease;
+	}
+	.cell:active {
+		transform: scale(0.98);
+		filter: brightness(0.96);
+	}
+	.cell:focus-visible {
+		outline: 2px solid var(--link);
+		outline-offset: 1px;
+	}
+	.cell.over {
+		outline: 2px dashed var(--c-light);
+		outline-offset: -2px;
+	}
+	.cell.small {
+		justify-content: center;
+		align-items: center;
+		padding: 4px;
+		text-align: center;
+	}
+	.cn {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+	}
+	.cname {
+		min-width: 0;
+		font-size: 15px;
+		font-weight: 650;
+		line-height: 1.25;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow-wrap: break-word;
+		hyphens: auto;
+		-webkit-hyphens: auto;
+	}
+	.cell.big .cname {
+		font-size: 17px;
+	}
+	.cname.tiny {
+		font-size: 12px;
+		-webkit-line-clamp: 1;
+		line-clamp: 1;
+	}
+	.cc {
+		font-size: 22px;
+		font-weight: 700;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: -0.01em;
+	}
+	.cell.big .cc {
+		font-size: 34px;
+	}
+	.cell.small .cc {
+		font-size: 17px;
+	}
+	.empties {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin: 0 0 12px;
+	}
+	.chip-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-height: 36px;
+		padding: 0 12px;
+		border: 1px dashed var(--line);
+		border-radius: 999px;
+		background: none;
+		color: var(--muted);
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+	.chip-btn.over {
+		border-color: var(--link);
+	}
+	@media (prefers-color-scheme: dark) {
+		.cell {
+			border-top-color: var(--c-dark);
+			background: color-mix(in srgb, var(--c-dark) 20%, var(--surface));
+		}
 	}
 	.tiles {
 		list-style: none;
