@@ -7,6 +7,7 @@
 	import { inbox } from '#lib/inbox/state.svelte.js';
 	import { keyOf, nav, ROOT, tabOf, type Tab } from '#lib/nav.svelte.js';
 	import { todayStr } from '#lib/dates.js';
+	import { manifestHref, startName } from '#lib/startScreen.js';
 	import type { LayoutProps } from './$types';
 	let { children }: LayoutProps = $props();
 
@@ -40,6 +41,10 @@
 		nav.tab = tabOf(to.url, nav.tab);
 		nav.last[nav.tab] = keyOf(to.url);
 		if (type === 'goto' || type === 'link') nav.restore(keyOf(to.url));
+		// owner 28.12.2026: the Home Screen icon opens the screen it was added on
+		const at = to.url.pathname + to.url.search;
+		document.querySelector('link[rel=manifest]')?.setAttribute('href', manifestHref(at));
+		document.querySelector('meta[name=apple-mobile-web-app-title]')?.setAttribute('content', startName(at));
 	});
 
 	function select(t: Tab) {
