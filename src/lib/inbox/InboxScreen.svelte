@@ -29,7 +29,7 @@
 	import Cloud from '@lucide/svelte/icons/cloud';
 	import Segmented from '../Segmented.svelte';
 	import MemoryCloud from './MemoryCloud.svelte';
-	import { isLang, LANGS, SITUATIONS, type Lang, type Situation } from '../memory.js';
+	import { isLang, LANGS, type Lang } from '../memory.js';
 	import { wordOf } from '../inbox.js';
 
 	/**
@@ -126,12 +126,13 @@
 	/** the folder the screen is in; a deleted one drops back to all */
 	const cur = $derived(box.current === 'none' ? 'none' : (box.folders.find((f) => f.id === box.current) ?? null));
 	/*
-	 * 29.12.2026, «Память»: inside a folder of words the language and the place are chosen for the next word and
-	 * filter its list (a second tap clears them — all are shown); what was found or learnt stays below, «Усвоено».
+	 * 29.12.2026, «Память»: inside a folder of words the language is chosen for the next word. Owner the same day: «если
+	 * я читаю и смотрю существующие, зачем мне весь этот верхний меню… могут быть свёрнуты, только строчка для
+	 * добавления текста, а при её нажатии развернутся все» — the choice shows only while writing, and it no longer
+	 * filters the list (a hidden filter would hide words). The place («Встреча, Разговор…») is left to the folders.
 	 */
 	const wordsHere = $derived(mem && !!cur && cur !== 'none' && cur.kind === 'words');
 	let lang = $state<Lang | null>('he');
-	let situation = $state<Situation | null>(null);
 	onMount(() => {
 		if (!mem) return;
 		const l = localStorage.getItem('memory.lang');
@@ -140,11 +141,16 @@
 	$effect(() => {
 		if (mem) localStorage.setItem('memory.lang', lang ?? 'all');
 	});
-	const fits = (i: InboxItemView) => !wordsHere || ((!lang || i.lang === lang) && (!situation || i.situation === situation));
+	/** the field is being written in: its options are open until a tap elsewhere with the field empty, or «Готово» */
+	let writing = $state(false);
+	let compose = $state<HTMLDivElement | undefined>();
+	function away(e: PointerEvent) {
+		if (writing && draftEmpty && compose && !compose.contains(e.target as Node)) writing = false;
+	}
 	const inCur = (i: InboxItemView) => (cur === 'none' ? !folderOf(i) : cur ? i.folderId === cur.id : true);
-	const shown = $derived((cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(box.open, sort)).filter(fits));
+	const shown = $derived(cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(box.open, sort));
 	/** «Память»: what was gathered here (all of it, for good); «Входящие»: the last days' history */
-	const gathered = $derived(mem ? box.history.filter((i) => i.status === 'done' && inCur(i) && fits(i)) : box.history);
+	const gathered = $derived(mem ? box.history.filter((i) => i.status === 'done' && inCur(i)) : box.history);
 	const LANG_LABEL = Object.fromEntries(LANGS.map((l) => [l.key, l.label])) as Record<Lang, string>;
 	const weekText = $derived.by(() => {
 		if (!wordsHere || cur === 'none' || !cur) return null;
@@ -285,7 +291,7 @@
 
 	async function save() {
 		const d = quick?.take();
-		if (d) await box.add(d, cur && cur !== 'none' ? cur.id : null, null, wordsHere ? { lang, situation } : {});
+		if (d) await box.add(d, cur && cur !== 'none' ? cur.id : null, null, wordsHere ? { lang } : {});
 	}
 
 	const fmtTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -396,33 +402,32 @@
 	</ul>
 {/snippet}
 
-<div class="write">
-	<div class="field">
-		<RichEditor
-			bind:this={quick}
-			bind:empty={draftEmpty}
-			doc={null}
-			fold
-			compact
-			grow
-			label="Новая запись"
-			placeholder={wordsHere ? 'Слово, а с новой строки — смысл' : cur && cur !== 'none' ? `Записать в «${cur.name}»…` : mem ? 'Записать в Память…' : 'Записать мысль…'}
-			onSubmit={save}
-		/>
+<div class="compose" bind:this={compose} onfocusin={() => (writing = true)}>
+	<div class="write">
+		<div class="field">
+			<RichEditor
+				bind:this={quick}
+				bind:empty={draftEmpty}
+				doc={null}
+				fold
+				compact
+				grow
+				label="Новая запись"
+				placeholder={wordsHere ? 'Слово, а с новой строки — смысл' : cur && cur !== 'none' ? `Записать в «${cur.name}»…` : mem ? 'Записать в Память…' : 'Записать мысль…'}
+				onSubmit={save}
+			/>
+		</div>
+		{#if !draftEmpty}<button class="save" onclick={save}>Готово</button>{/if}
 	</div>
-	{#if !draftEmpty}<button class="save" onclick={save}>Готово</button>{/if}
+	{#if wordsHere && (writing || !draftEmpty)}
+		<!-- a folder of words, while writing: the language of the new word -->
+		<div class="wordbar">
+			<Segmented bind:value={lang} options={LANGS} label="Язык нового слова" optional />
+			{#if weekText}<p class="hint left">{weekText}</p>{/if}
+		</div>
+	{/if}
 </div>
-{#if wordsHere}
-	<!-- a folder of words: the language and the place of the next word, and the filter of the list below -->
-	<div class="wordbar">
-		<Segmented bind:value={lang} options={LANGS} label="Язык слова — и фильтр списка" optional />
-		<Segmented bind:value={situation} options={SITUATIONS} label="Где — и фильтр списка" optional />
-		{#if lang || situation}
-			<p class="hint left">Показано: {[lang ? LANG_LABEL[lang] : null, situation ? SITUATIONS.find((x) => x.key === situation)?.label : null].filter(Boolean).join(' · ')} <button class="link" onclick={() => ((lang = null), (situation = null))}>Показать все</button></p>
-		{/if}
-		{#if weekText}<p class="hint left">{weekText}</p>{/if}
-	</div>
-{/if}
+<svelte:document onpointerdown={away} />
 
 {#if box.error}<p class="error" role="alert">{box.error}</p>{/if}
 
@@ -453,7 +458,7 @@
 	{#if shown.length}
 		{@render rows(shown, false)}
 	{:else}
-		<p class="empty">{wordsHere && (lang || situation) ? 'По выбранному ничего не ждёт.' : mem ? 'Здесь ничего не ждёт. Запиши — ляжет сюда.' : 'В папке пусто. Запиши мысль — она ляжет сюда.'}</p>
+		<p class="empty">{mem ? 'Здесь ничего не ждёт. Запиши — ляжет сюда.' : 'В папке пусто. Запиши мысль — она ляжет сюда.'}</p>
 	{/if}
 {:else if view === 'folders'}
 	<ul class="tiles">

@@ -285,10 +285,11 @@
 				<!-- folded (owner 29.12.2026: «я не понимаю, что я вижу»): the word and its meaning are the text above;
 				     the language, the place, the translations and a phrase are there when wanted -->
 				<details class="wordf" open={!!(w0.he || w0.en || w0.ru || w0.phrase)}>
-					<summary>Язык, перевод, фраза{#if wlang || wsit}<span class="sum">{[LANGS.find((l) => l.key === wlang)?.label, SITUATIONS.find((x) => x.key === wsit)?.label].filter(Boolean).join(' · ')}</span>{/if}</summary>
+					<summary>Язык, перевод, фраза{#if wlang}<span class="sum">{LANGS.find((l) => l.key === wlang)?.label}</span>{/if}</summary>
 					<div class="wbody">
 					<Segmented bind:value={wlang} options={LANGS} label="На каком языке не пришло слово" optional />
-					<Segmented bind:value={wsit} options={SITUATIONS} label="Где" optional />
+					<!-- the place is left to the folders (29.12.2026); an old word keeps its own -->
+					{#if w0.situation}<Segmented bind:value={wsit} options={SITUATIONS} label="Где" optional />{/if}
 					<fieldset>
 						<legend>Слово</legend>
 						{#each wordOrder as l (l.key)}
