@@ -3,6 +3,7 @@
 	import { colorOf } from '../palette.js';
 	import { firstLineOf, wordOf, type InboxFolderView, type InboxItemView } from '../inbox.js';
 	import NoteView from '../NoteView.svelte';
+	import FilterChips from '../FilterChips.svelte';
 
 	/**
 	 * 29.12.2026 (owner): «увидеть все слова визуально как wordmap… в едином живом дизайне — и сразу по всем словам
@@ -57,17 +58,17 @@
 </script>
 
 {#if items.length}
-	<div class="chips" role="radiogroup" aria-label="Какие папки">
-		<button role="radio" aria-checked={only === null} class:on={only === null} onclick={() => (only = null)}>Все · {items.length}</button>
-		{#each counts as { f, n } (f.id)}
-			<button role="radio" aria-checked={only === f.id} class:on={only === f.id} onclick={() => (only = only === f.id ? null : f.id)}>
-				<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={16} soft />{f.name} · {n}
-			</button>
-		{/each}
-		{#if looseN}
-			<button role="radio" aria-checked={only === 'none'} class:on={only === 'none'} onclick={() => (only = only === 'none' ? null : 'none')}>Без папки · {looseN}</button>
-		{/if}
-	</div>
+	<FilterChips
+		options={[...counts.map(({ f, n }) => ({ key: f.id as number | 'none', label: f.name, n })), ...(looseN ? [{ key: 'none' as const, label: 'Без папки', n: looseN }] : [])]}
+		bind:value={only}
+		total={items.length}
+		label="Какие папки"
+	>
+		{#snippet icon(k)}
+			{@const f = folders.find((x) => x.id === k)}
+			{#if f}<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={16} soft />{/if}
+		{/snippet}
+	</FilterChips>
 	<div class="cloud" role="group" aria-label="Все записи Памяти">
 		{#each cells as c, n (c.i.clientId)}
 			<button
@@ -88,35 +89,6 @@
 {/if}
 
 <style>
-	.chips {
-		display: flex;
-		gap: 6px;
-		overflow-x: auto;
-		scrollbar-width: none;
-		margin: 0 0 12px;
-		padding-bottom: 2px;
-	}
-	.chips button {
-		flex: none;
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		min-height: 36px;
-		padding: 0 12px;
-		border: 1px solid var(--line);
-		border-radius: 999px;
-		background: var(--surface);
-		color: var(--text);
-		font: inherit;
-		font-size: 14px;
-		white-space: nowrap;
-		cursor: pointer;
-	}
-	.chips button.on {
-		background: var(--text);
-		border-color: var(--text);
-		color: var(--bg);
-	}
 	.cloud {
 		display: flex;
 		flex-wrap: wrap;

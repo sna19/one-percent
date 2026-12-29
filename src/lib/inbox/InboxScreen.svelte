@@ -29,6 +29,7 @@
 	import Cloud from '@lucide/svelte/icons/cloud';
 	import Segmented from '../Segmented.svelte';
 	import MemoryCloud from './MemoryCloud.svelte';
+	import FilterChips from '../FilterChips.svelte';
 	import { isLang, LANGS, type Lang } from '../memory.js';
 	import { wordOf } from '../inbox.js';
 
@@ -144,13 +145,27 @@
 	/** the field is being written in: its options are open until a tap elsewhere with the field empty, or «Готово» */
 	let writing = $state(false);
 	let compose = $state<HTMLDivElement | undefined>();
-	function away(e: PointerEvent) {
+	function away(e: MouseEvent) {
 		if (writing && draftEmpty && compose && !compose.contains(e.target as Node)) writing = false;
 	}
+	/** a folder of words, reading: the chips of the languages its words are in — the filter always in sight */
+	let langOnly = $state<Lang | null>(null);
+	const hereAll = $derived(wordsHere && cur && cur !== 'none' ? [...box.open, ...box.history].filter((i) => i.folderId === cur.id) : []);
+	const langChips = $derived(LANGS.map((l) => ({ key: l.key, label: l.label, n: hereAll.filter((i) => i.lang === l.key).length })).filter((o) => o.n));
+	const fits = (i: InboxItemView) => !wordsHere || !langOnly || i.lang === langOnly;
+	// a language chosen to read is the language of the next word too
+	$effect(() => {
+		if (langOnly) lang = langOnly;
+	});
+	// another folder starts with all its words
+	$effect(() => {
+		void box.current;
+		langOnly = null;
+	});
 	const inCur = (i: InboxItemView) => (cur === 'none' ? !folderOf(i) : cur ? i.folderId === cur.id : true);
-	const shown = $derived(cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(box.open, sort));
+	const shown = $derived((cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(box.open, sort)).filter(fits));
 	/** «Память»: what was gathered here (all of it, for good); «Входящие»: the last days' history */
-	const gathered = $derived(mem ? box.history.filter((i) => i.status === 'done' && inCur(i)) : box.history);
+	const gathered = $derived(mem ? box.history.filter((i) => i.status === 'done' && inCur(i) && fits(i)) : box.history);
 	const LANG_LABEL = Object.fromEntries(LANGS.map((l) => [l.key, l.label])) as Record<Lang, string>;
 	const weekText = $derived.by(() => {
 		if (!wordsHere || cur === 'none' || !cur) return null;
@@ -427,7 +442,8 @@
 		</div>
 	{/if}
 </div>
-<svelte:document onpointerdown={away} />
+<!-- on click, not pointerdown: folding first would shift what is being tapped -->
+<svelte:document onclick={away} />
 
 {#if box.error}<p class="error" role="alert">{box.error}</p>{/if}
 
@@ -455,10 +471,13 @@
 			<button class="tool" aria-label="Папка: название, образ, удалить" onclick={() => edit(cur)}><Ellipsis size={18} /></button>
 		{/if}
 	</div>
+	{#if wordsHere && (langChips.length > 1 || langOnly)}
+		<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" />
+	{/if}
 	{#if shown.length}
 		{@render rows(shown, false)}
 	{:else}
-		<p class="empty">{mem ? 'Здесь ничего не ждёт. Запиши — ляжет сюда.' : 'В папке пусто. Запиши мысль — она ляжет сюда.'}</p>
+		<p class="empty">{langOnly && wordsHere ? 'На этом языке ничего не ждёт.' : mem ? 'Здесь ничего не ждёт. Запиши — ляжет сюда.' : 'В папке пусто. Запиши мысль — она ляжет сюда.'}</p>
 	{/if}
 {:else if view === 'folders'}
 	<ul class="tiles">
