@@ -559,6 +559,8 @@ export const foodTags = sqliteTable(
  */
 export const memoryWords = sqliteTable('memory_words', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
+	/** word | teaching | question | behavior (29.12.2026) */
+	kind: text('kind').notNull().default('word'),
 	date: text('date').notNull(),
 	text: text('text').notNull(),
 	lang: text('lang', { enum: ['he', 'en', 'ru'] }).notNull(),

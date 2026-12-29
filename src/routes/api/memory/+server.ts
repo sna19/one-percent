@@ -6,8 +6,8 @@ import { InputError } from '#lib/server/settings.js';
 
 /**
  * «Память». GET ?today= — the words that did not come (to find) and the found ones, the week's count.
- * POST { action, today, … }: 'add' { date, text, lang, situation? } | 'update' { id, text?, lang?, situation?, he?,
- * en?, ru?, phrase? } | 'delete' { id }. Answers with the screen again (and `id` of what was made).
+ * POST { action, today, … }: 'add' { date, text, lang, situation?, kind? } | 'update' { id, text?, kind?, lang?,
+ * situation?, he?, en?, ru?, phrase?, done? } — `text` is plain text or a note document | 'delete' { id }. Answers with the screen again (and `id` of what was made).
  */
 const dayOf = (v: unknown) => (isDateStr(v) ? v : todayStr());
 

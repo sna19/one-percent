@@ -1,0 +1,1 @@
+ALTER TABLE `memory_words` ADD `kind` text DEFAULT 'word' NOT NULL;

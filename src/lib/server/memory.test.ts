@@ -30,7 +30,7 @@ describe('memory: lost words', () => {
 		expect(() => addWord(db, { date: T, text: ' ', lang: 'he' })).toThrow();
 		expect(() => addWord(db, { date: T, text: 'x', lang: 'fr' })).toThrow();
 		expect(() => addWord(db, { date: 'вчера', text: 'x', lang: 'en' })).toThrow();
-		expect(() => addWord(db, { date: T, text: 'x'.repeat(501), lang: 'en' })).toThrow();
+		expect(() => addWord(db, { date: T, text: 'x'.repeat(100_001), lang: 'en' })).toThrow();
 		const id = addWord(db, { date: T, text: 'x', lang: 'en', situation: 'party' });
 		expect(memoryOf(db, T).open[0].situation).toBeNull();
 		expect(() => updateWord(db, id, { he: 'x'.repeat(81) })).toThrow();
@@ -45,5 +45,38 @@ describe('memory: lost words', () => {
 		addWord(db, { date: addDays(T, -3), text: 'c', lang: 'en' });
 		addWord(db, { date: addDays(T, -7), text: 'd', lang: 'ru' });
 		expect(memoryOf(db, T).week).toEqual({ total: 3, by: { he: 2, en: 1, ru: 0 } });
+	});
+
+	it('29.12.2026: a teaching, a question, a behaviour — formatted text, marked «проработано», not counted as words', () => {
+		const { db } = openDb(':memory:');
+		const doc = {
+			type: 'doc',
+			content: [
+				{ type: 'paragraph', content: [{ type: 'text', text: 'Сначала выслушать' }] },
+				{ type: 'paragraph', content: [{ type: 'text', text: 'потом отвечать', marks: [{ type: 'bold' }] }] }
+			]
+		};
+		const id = addWord(db, { kind: 'teaching', date: T, text: doc });
+		let m = memoryOf(db, T);
+		expect(m.open[0]).toMatchObject({ kind: 'teaching', lang: 'ru', plain: 'Сначала выслушать\nпотом отвечать' });
+		expect(m.open[0].doc).toEqual(doc);
+		expect(m.week.total).toBe(0);
+		// words do not make it «done»; the mark does, and it can be taken back
+		updateWord(db, id, { done: true });
+		m = memoryOf(db, T);
+		expect(m.open).toEqual([]);
+		expect(m.found[0].kind).toBe('teaching');
+		updateWord(db, id, { text: doc, situation: 'talk' });
+		expect(memoryOf(db, T).found).toHaveLength(1);
+		updateWord(db, id, { done: false });
+		expect(memoryOf(db, T).open).toHaveLength(1);
+		// a word without a language is refused, another record does not need one; an empty note is refused
+		expect(() => addWord(db, { kind: 'word', date: T, text: 'x' })).toThrow();
+		expect(() => addWord(db, { kind: 'question', date: T, text: { type: 'doc', content: [{ type: 'paragraph' }] } })).toThrow();
+		const q = addWord(db, { kind: 'question', date: T, text: 'Почему я откладываю?' });
+		expect(memoryOf(db, T).open.find((w) => w.id === q)).toMatchObject({ kind: 'question', text: 'Почему я откладываю?' });
+		// an unknown kind is a word
+		const odd = addWord(db, { kind: 'poem', date: T, text: 'y', lang: 'en' });
+		expect(memoryOf(db, T).open.find((w) => w.id === odd)!.kind).toBe('word');
 	});
 });
