@@ -62,6 +62,10 @@
 
 	/* 12.12.2026: the write field is a formatted note — colour and marker by the hook above it, folded by default */
 	let quick = $state<RichEditor | undefined>();
+	/** the screen's «+»: the cursor into this field, so the record goes into the open folder (owner 29.12.2026) */
+	export function write() {
+		quick?.focus();
+	}
 	let draftEmpty = $state(true);
 	let openItem = $state<InboxItemView | null>(null);
 	// svelte-ignore state_referenced_locally
@@ -425,7 +429,7 @@
 	<button class="tool" aria-label="Новая папка" title="Новая папка" onclick={() => edit(null)}><FolderPlus size={18} /></button>
 </div>
 
-{#if cur}
+{#if cur && view !== 'cloud'}
 	<!-- inside a folder: the way back, its name, its menu; a row dragged onto «Все» leaves the folder -->
 	<div class="crumb">
 		<button class="back" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (box.current = null)}><ChevronLeft size={18} />Все</button>
@@ -536,7 +540,7 @@
 		{#if !folded.none && loose.length}<div class="bbody">{@render rows(loose, false)}</div>{/if}
 	</section>
 {:else if view === 'cloud'}
-	<MemoryCloud items={[...box.open, ...box.history.filter((i) => i.status === 'done')]} folders={box.folders} {now} onOpen={(i) => (openItem = i)} />
+	<MemoryCloud items={[...box.open, ...box.history.filter((i) => i.status === 'done')]} folders={box.folders} {now} onOpen={(i) => (openItem = i)} bind:only={box.current} />
 {:else if box.open.length}
 	{@render rows(shown, true)}
 {:else}

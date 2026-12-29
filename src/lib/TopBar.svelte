@@ -37,8 +37,10 @@
 		help?: string;
 		/** Spec 008: «+» quick capture into the inbox, on the root screens (left side, free there) */
 		onAdd?: () => void;
+		/** what «+» writes into, read out (default — «Входящие») */
+		addLabel?: string;
 	}
-	let { title, subtitle, subtitleLink, back, actions, menu = [], below, help, onAdd }: Props = $props();
+	let { title, subtitle, subtitleLink, back, actions, menu = [], below, help, onAdd, addLabel = 'Записать во входящие' }: Props = $props();
 
 	let helpOpen = $state(false);
 	const openHelp = () => {
@@ -63,7 +65,7 @@
 			{#if back}
 				<a class="back" href={back.href} aria-label="Назад: {back.label}"><ChevronLeft size={22} /><span>{back.label}</span></a>
 			{:else if onAdd}
-				<button class="icon" aria-label="Записать во входящие" title="Во входящие" onclick={onAdd}><Plus size={24} /></button>
+				<button class="icon" aria-label={addLabel} title={addLabel} onclick={onAdd}><Plus size={24} /></button>
 			{/if}
 		</div>
 		<div class="center" aria-hidden={!compact}>

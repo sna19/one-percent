@@ -18,10 +18,11 @@
 		folders: InboxFolderView[];
 		now: Date;
 		onOpen: (i: InboxItemView) => void;
+		/** the screen's open folder: a chip opens it, so what is written next goes there (owner 29.12.2026) */
+		only?: number | 'none' | null;
 	}
-	let { items, folders, now, onOpen }: Props = $props();
+	let { items, folders, now, onOpen, only = $bindable(null) }: Props = $props();
 
-	let only = $state<number | 'none' | null>(null);
 	const folderOf = (i: InboxItemView) => folders.find((f) => f.id === i.folderId) ?? null;
 	const inOnly = (i: InboxItemView) => only === null || (only === 'none' ? !folderOf(i) : i.folderId === only);
 
