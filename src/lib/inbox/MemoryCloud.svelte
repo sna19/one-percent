@@ -11,7 +11,8 @@
 	 * a fresh one the largest; what was learnt is small and quiet. The colour is the folder's; the chips above leave one
 	 * folder. A tap opens the record. The order is mixed but stable — the same place for a word every time.
 	 * Owner, the same day: «покажем текст полным и отформатированным, иначе большой текст становится нечитаемым» — a
-	 * word stays a pill; any other record is a card with its whole text, formatted.
+	 * word stays a pill; any other record is a card with its whole text, formatted. A record of a folder of words is a
+	 * pill of its first line — the word; the meaning is seen when it is opened.
 	 */
 	interface Props {
 		items: InboxItemView[];
@@ -42,7 +43,7 @@
 				const f = folderOf(i);
 				const waiting = i.status === 'open';
 				const fresh = waiting && now.getTime() - new Date(i.createdAt).getTime() < FRESH_DAYS * 86_400_000;
-				return { i, f, text: label(i), word: !!wordOf(i), tier: !waiting ? 'learnt' : fresh ? 'fresh' : 'waiting', color: colorOf(f?.color ?? 'slate'), key: hash(i.clientId) };
+				return { i, f, text: label(i), word: !!wordOf(i) || f?.kind === 'words', tier: !waiting ? 'learnt' : fresh ? 'fresh' : 'waiting', color: colorOf(f?.color ?? 'slate'), key: hash(i.clientId) };
 			})
 			.sort((a, b) => a.key - b.key)
 	);

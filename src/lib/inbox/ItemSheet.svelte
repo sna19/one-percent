@@ -282,7 +282,11 @@
 				</div>
 			{/if}
 			{#if showWord}
-				<div class="wordf">
+				<!-- folded (owner 29.12.2026: «я не понимаю, что я вижу»): the word and its meaning are the text above;
+				     the language, the place, the translations and a phrase are there when wanted -->
+				<details class="wordf" open={!!(w0.he || w0.en || w0.ru || w0.phrase)}>
+					<summary>Язык, перевод, фраза{#if wlang || wsit}<span class="sum">{[LANGS.find((l) => l.key === wlang)?.label, SITUATIONS.find((x) => x.key === wsit)?.label].filter(Boolean).join(' · ')}</span>{/if}</summary>
+					<div class="wbody">
 					<Segmented bind:value={wlang} options={LANGS} label="На каком языке не пришло слово" optional />
 					<Segmented bind:value={wsit} options={SITUATIONS} label="Где" optional />
 					<fieldset>
@@ -298,7 +302,8 @@
 						<span>Фраза из вашей жизни</span>
 						<textarea bind:value={phrase} rows="2" maxlength="500" dir="auto" placeholder="Где и как вы это скажете"></textarea>
 					</label>
-				</div>
+					</div>
+				</details>
 			{/if}
 			<ul class="actions">
 				{#if !item.pending}
@@ -393,10 +398,27 @@
 
 <style>
 	.wordf {
+		margin: 10px 0 4px;
+	}
+	.wordf summary {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		min-height: 36px;
+		padding: 8px 0;
+		color: var(--muted);
+		font-size: 14px;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.wordf .sum {
+		font-weight: 400;
+	}
+	.wbody {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: 10px;
-		margin: 10px 0 4px;
+		margin-top: 4px;
 	}
 	.wordf fieldset {
 		margin: 0;

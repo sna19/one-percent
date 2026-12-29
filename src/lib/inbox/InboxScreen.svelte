@@ -115,6 +115,12 @@
 
 	const folders = $derived(sortFolders(box.folders, box.open, sort));
 	const folderOf = (i: InboxItemView) => box.folders.find((f) => f.id === i.folderId) ?? null;
+	/**
+	 * owner 29.12.2026: «в списке слов хочу только слово… и только если выбираю слово — вижу и слово, и объяснение».
+	 * A record of a folder of words is its first line (the word; the meaning follows on the next lines, seen when
+	 * opened); a record of any other folder of «Память» is shown whole.
+	 */
+	const isWord = (i: InboxItemView) => folderOf(i)?.kind === 'words';
 	const itemsOf = (id: number) => sortItems(box.open.filter((i) => i.folderId === id), sort);
 	const loose = $derived(sortItems(box.open.filter((i) => !folderOf(i)), sort));
 	/** the folder the screen is in; a deleted one drops back to all */
@@ -364,7 +370,11 @@
 		>
 			{#if mem}
 				<!-- «Память» is read again, not sorted: the whole record, formatted (owner 29.12.2026) -->
-				<span class="t full">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{/if}<NoteView doc={i.text} preview links={false} /></span>
+				{#if isWord(i)}
+					<span class="t word-line" dir="auto">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{:else if b}<NoteInline nodes={b.content} links={false} />{/if}</span>
+				{:else}
+					<span class="t full">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{/if}<NoteView doc={i.text} preview links={false} /></span>
+				{/if}
 			{:else}
 				<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
 			{/if}
@@ -396,7 +406,7 @@
 			compact
 			grow
 			label="Новая запись"
-			placeholder={wordsHere ? 'Что хотели сказать — другими словами' : cur && cur !== 'none' ? `Записать в «${cur.name}»…` : mem ? 'Записать в Память…' : 'Записать мысль…'}
+			placeholder={wordsHere ? 'Слово, а с новой строки — смысл' : cur && cur !== 'none' ? `Записать в «${cur.name}»…` : mem ? 'Записать в Память…' : 'Записать мысль…'}
 			onSubmit={save}
 		/>
 	</div>
@@ -561,7 +571,12 @@
 				{@const f = !cur ? folderOf(i) : null}
 				<li>
 					<button class="item done-row" onclick={() => (openItem = i)}>
-						<span class="t full">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{/if}<NoteView doc={i.text} preview links={false} /></span>
+						{#if isWord(i)}
+							{@const b = firstTextBlock(i.text)}
+							<span class="t word-line" dir="auto">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{:else if b}<NoteInline nodes={b.content} links={false} />{/if}</span>
+						{:else}
+							<span class="t full">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{/if}<NoteView doc={i.text} preview links={false} /></span>
+						{/if}
 						<span class="meta">{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}{when(i.closedAt ?? i.createdAt)}</span>
 					</button>
 				</li>
@@ -686,6 +701,16 @@
 	}
 	.done-row .t {
 		color: var(--muted);
+	}
+	/* «Память», a folder of words: one line — the word */
+	.t.word-line {
+		display: block;
+		font-size: 17px;
+		font-weight: 600;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		text-align: start;
 	}
 	/* «Память»: the whole record as written — paragraphs, lists, headings, marks */
 	.t.full {
