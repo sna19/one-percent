@@ -18,7 +18,9 @@ export const handle: Handle = ({ event, resolve }) => {
 };
 
 /** The data file is the usual failure on the NAS (volume permissions): say so on screen. */
-export const handleError: HandleServerError = ({ error }) => {
+export const handleError: HandleServerError = ({ kind, error }) => {
+	// a page not found (and the like) keeps its own status and text
+	if (kind !== 'unknown') return;
 	console.error(error);
 	if (error instanceof Error && error.name === 'SqliteError') {
 		return { message: `файл данных недоступен (${error.message})` };
