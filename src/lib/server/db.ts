@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { moveMemoryWords } from './memoryMove.js';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import * as schema from './schema.js';
@@ -26,6 +27,13 @@ export function openDb(path: string, migrationsFolder = migrationsDir): { sqlite
 	}
 	if (path !== ':memory:') backupBeforeMigrations(sqlite, journal, path);
 	migrate(db, { migrationsFolder });
+	// a database migrated only part-way (tests of old versions) has no `memory_words` or spaces yet
+	const has = (sql: string) => !!sqlite.prepare(sql).get();
+	if (
+		has("select 1 from sqlite_master where type = 'table' and name = 'memory_words'") &&
+		has("select 1 from pragma_table_info('inbox_folders') where name = 'space'")
+	)
+		moveMemoryWords(db);
 	return { sqlite, db };
 }
 

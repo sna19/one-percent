@@ -20,7 +20,12 @@
 	import type { NoteDoc } from '../note.js';
 	import type { PracticeView } from '../types.js';
 	import { addDays, type DateStr } from '../dates.js';
-	import { inbox } from './state.svelte.js';
+	import { inbox, memory, type Inbox } from './state.svelte.js';
+	import Brain from '@lucide/svelte/icons/brain';
+	import InboxIcon from '@lucide/svelte/icons/inbox';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import Segmented from '../Segmented.svelte';
+	import { LANGS, SITUATIONS, type Lang, type Situation } from '../memory.js';
 
 	/**
 	 * Spec 008 — one inbox item: its text (editable before sorting) and the six ways to sort it.
@@ -33,10 +38,17 @@
 		onClose: () => void;
 		/** after an action that changed notes or the plan: reload the week */
 		onChanged: () => void;
+		/** 29.12.2026: the space the record is in — «Входящие» (default) or «Память» */
+		box?: Inbox;
 	}
-	let { item, practices, today, onClose, onChanged }: Props = $props();
+	let { item, practices, today, onClose, onChanged, box = inbox }: Props = $props();
+	// svelte-ignore state_referenced_locally
+	const mem = box.space === 'memory';
+	/** the other space: a record moves there with its whole text (29.12.2026: «перенести из входящих в слова и обратно») */
+	// svelte-ignore state_referenced_locally
+	const other = mem ? inbox : memory;
 
-	type Step = 'menu' | 'practice' | 'day' | 'goal' | 'category' | 'step' | 'folder';
+	type Step = 'menu' | 'practice' | 'day' | 'goal' | 'category' | 'step' | 'folder' | 'space';
 	let step = $state<Step>('menu');
 	// svelte-ignore state_referenced_locally
 	let day = $state<DateStr>(today);
@@ -51,7 +63,7 @@
 	let edited = false;
 	let rich = $state<RichEditor | undefined>();
 
-	const sort = $derived(inbox.sort);
+	const sort = $derived(box.sort);
 	const tree = $derived(treeOfPractices(practices));
 	/** all goals by category, also those without practices — for «Новая практика» */
 	const goalTree = $derived(
@@ -70,7 +82,7 @@
 		if (item.id === null || !edited || !text) return;
 		const doc = joinDoc('', text);
 		try {
-			await inbox.act({ action: 'edit', id: item.id, text: doc });
+			await box.act({ action: 'edit', id: item.id, text: doc });
 			// saved: a second save of the same text would only move its «изменено»
 			edited = false;
 		} catch {
@@ -80,7 +92,8 @@
 
 	async function close() {
 		await saveText();
-		await inbox.load();
+		await saveWord();
+		await box.load();
 		onClose();
 	}
 
@@ -89,9 +102,9 @@
 		error = null;
 		try {
 			await saveText();
-			const r = await inbox.act({ id: item.id, ...body });
-			inbox.say(done);
-			await inbox.load();
+			const r = await box.act({ id: item.id, ...body });
+			box.say(done);
+			await box.load();
 			onChanged();
 			onClose();
 			after?.(r);
@@ -114,7 +127,7 @@
 		run({ action: 'newPractice', goalId }, 'Новая практика', (r) => goto(`/settings/practice/${r.practiceId}?from=inbox`));
 	const newGoal = (categoryId: number) => run({ action: 'newGoal', categoryId }, 'Новая цель', (r) => goto(`/settings/goal/${r.goalId}?from=inbox`));
 	const close2 = (action: 'done' | 'delete') => {
-		inbox.close(item, action);
+		box.close(item, action);
 		onClose();
 	};
 
@@ -126,19 +139,20 @@
 		goal: 'Новая практика: цель',
 		category: 'Новая цель: категория',
 		step: 'Дело',
-		folder: 'Папка'
+		folder: 'Папка',
+		space: mem ? 'Во Входящие' : 'В Память'
 	};
 
 	// 30.11.2026: the folder the item lies in; changed here — the phone's way to move it
 	// svelte-ignore state_referenced_locally
 	let folderId = $state<number | null>(item.folderId ?? null);
-	const folder = $derived(inbox.folders.find((f) => f.id === folderId) ?? null);
+	const folder = $derived(box.folders.find((f) => f.id === folderId) ?? null);
 	let newFolder = $state('');
 	async function putInto(id: number | null) {
 		folderId = id;
 		step = 'menu';
 		await saveText();
-		await inbox.move([item], id);
+		await box.move([item], id);
 	}
 	// 19.12.2026: shown at the top of «Давление» as well — reminders and hypotheses to read before a reading
 	// svelte-ignore state_referenced_locally
@@ -146,14 +160,67 @@
 	async function togglePressure() {
 		onPressure = !onPressure;
 		await saveText();
-		await inbox.pin(item, onPressure ? 'pressure' : null);
+		await box.pin(item, onPressure ? 'pressure' : null);
 	}
+	/*
+	 * «Память», a lost word: the language and the place, and — found — the word in three languages with a phrase from
+	 * the owner's own life. Shown in a folder of words or when the record has a word already; saved on «Готово».
+	 */
+	// svelte-ignore state_referenced_locally
+	const w0 = { lang: item.lang ?? null, situation: item.situation ?? null, he: item.he ?? '', en: item.en ?? '', ru: item.ru ?? '', phrase: item.phrase ?? '' };
+	let wlang = $state<Lang | null>(w0.lang);
+	let wsit = $state<Situation | null>(w0.situation);
+	let words = $state<Record<Lang, string>>({ he: w0.he, en: w0.en, ru: w0.ru });
+	let phrase = $state(w0.phrase);
+	const showWord = $derived(mem && !item.pending && (folder?.kind === 'words' || !!(w0.he || w0.en || w0.ru || w0.lang)));
+	const wordOrder = $derived([...LANGS].sort((a, b) => Number(b.key === wlang) - Number(a.key === wlang)));
+	const PLACE: Record<Lang, string> = { he: 'מילה', en: 'word', ru: 'слово' };
+	async function saveWord() {
+		if (!mem || item.id === null) return;
+		const now = { lang: wlang, situation: wsit, he: words.he, en: words.en, ru: words.ru, phrase };
+		if (JSON.stringify(now) === JSON.stringify(w0)) return;
+		try {
+			await box.act({ action: 'word', id: item.id, ...now });
+			Object.assign(w0, now);
+		} catch (e) {
+			error = (e as Error).message;
+		}
+	}
+	/** «Память»: a learnt record back to work */
+	async function backToWork() {
+		busy = true;
+		try {
+			await saveText();
+			await saveWord();
+			await box.act({ action: 'restore', id: item.id });
+			box.say('Снова в работе');
+			await box.load();
+			onClose();
+		} catch (e) {
+			error = (e as Error).message;
+		} finally {
+			busy = false;
+		}
+	}
+	/** into a folder of the other space, or into it without a folder */
+	async function across(folderId: number | null) {
+		await saveText();
+		await saveWord();
+		await box.move([item], folderId, other.space);
+		await other.load();
+		onClose();
+	}
+	async function openSpace() {
+		step = 'space';
+		if (!other.folders.length) await other.load(today);
+	}
+
 	async function createAndPut() {
 		error = null;
 		try {
-			const r = await inbox.act({ action: 'folderCreate', name: newFolder });
+			const r = await box.act({ action: 'folderCreate', name: newFolder, space: box.space });
 			newFolder = '';
-			await inbox.load();
+			await box.load();
 			await putInto((r.folder as { id: number }).id);
 		} catch (e) {
 			error = (e as Error).message;
@@ -214,6 +281,25 @@
 					/>
 				</div>
 			{/if}
+			{#if showWord}
+				<div class="wordf">
+					<Segmented bind:value={wlang} options={LANGS} label="На каком языке не пришло слово" optional />
+					<Segmented bind:value={wsit} options={SITUATIONS} label="Где" optional />
+					<fieldset>
+						<legend>Слово</legend>
+						{#each wordOrder as l (l.key)}
+							<label class="wrow">
+								<span>{l.label}</span>
+								<input bind:value={words[l.key]} maxlength="80" lang={l.key} dir={l.key === 'he' ? 'rtl' : 'ltr'} placeholder={PLACE[l.key]} autocapitalize="off" enterkeyhint="next" />
+							</label>
+						{/each}
+					</fieldset>
+					<label class="wfield">
+						<span>Фраза из вашей жизни</span>
+						<textarea bind:value={phrase} rows="2" maxlength="500" dir="auto" placeholder="Где и как вы это скажете"></textarea>
+					</label>
+				</div>
+			{/if}
 			<ul class="actions">
 				{#if !item.pending}
 					<li>
@@ -222,24 +308,34 @@
 							Папка: {folder?.name ?? 'нет'}
 						</button>
 					</li>
-					<li>
-						<button disabled={busy} aria-pressed={onPressure} onclick={togglePressure}>
-							<HeartPulse size={20} />Показывать в «Давлении»{#if onPressure}<Check size={18} class="on" />{/if}
-						</button>
-					</li>
-					<li><button disabled={busy} onclick={() => (step = 'practice')}><FilePen size={20} />В заметку практики</button></li>
-					<li><button disabled={busy} onclick={() => (step = 'day')}><DayIcon day={Number(today.slice(8))} size={20} />В заметку дня</button></li>
-					<li><button disabled={busy} onclick={() => (step = 'goal')}><Plus size={20} />Новая практика</button></li>
-					<li><button disabled={busy} onclick={() => (step = 'step')}><ListChecks size={20} />→ Дело</button></li>
-					<li><button disabled={busy} onclick={() => (step = 'category')}><Target size={20} />Новая цель</button></li>
-					<li><button disabled={busy} onclick={() => close2('done')}><Check size={20} />Сделано</button></li>
+					{#if mem}
+						<li><button disabled={busy} onclick={openSpace}><InboxIcon size={20} />Во Входящие…</button></li>
+						{#if item.status === 'open'}
+							<li><button disabled={busy} onclick={async () => (await saveWord(), close2('done'))}><Check size={20} />{folder?.kind === 'words' ? 'Найдено' : 'Усвоено'}</button></li>
+						{:else}
+							<li><button disabled={busy} onclick={backToWork}><RotateCcw size={20} />Вернуть в работу</button></li>
+						{/if}
+					{:else}
+						<li>
+							<button disabled={busy} aria-pressed={onPressure} onclick={togglePressure}>
+								<HeartPulse size={20} />Показывать в «Давлении»{#if onPressure}<Check size={18} class="on" />{/if}
+							</button>
+						</li>
+						<li><button disabled={busy} onclick={openSpace}><Brain size={20} />В Память…</button></li>
+						<li><button disabled={busy} onclick={() => (step = 'practice')}><FilePen size={20} />В заметку практики</button></li>
+						<li><button disabled={busy} onclick={() => (step = 'day')}><DayIcon day={Number(today.slice(8))} size={20} />В заметку дня</button></li>
+						<li><button disabled={busy} onclick={() => (step = 'goal')}><Plus size={20} />Новая практика</button></li>
+						<li><button disabled={busy} onclick={() => (step = 'step')}><ListChecks size={20} />→ Дело</button></li>
+						<li><button disabled={busy} onclick={() => (step = 'category')}><Target size={20} />Новая цель</button></li>
+						<li><button disabled={busy} onclick={() => close2('done')}><Check size={20} />Сделано</button></li>
+					{/if}
 				{/if}
 				<li><button class="quiet" disabled={busy} onclick={() => close2('delete')}><Trash2 size={20} />Удалить</button></li>
 			</ul>
 		{:else if step === 'folder'}
 			<ul class="list">
 				<li><button class="row" class:cur={folderId === null} onclick={() => putInto(null)}><FolderIcon size={18} /> Без папки</button></li>
-				{#each inbox.folders as f (f.id)}
+				{#each box.folders as f (f.id)}
 					<li>
 						<button class="row" class:cur={folderId === f.id} onclick={() => putInto(f.id)}><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={20} /> {f.name}</button>
 					</li>
@@ -249,6 +345,16 @@
 				<input bind:value={newFolder} maxlength="60" placeholder="Новая папка…" aria-label="Название новой папки" onkeydown={(e) => e.key === 'Enter' && newFolder.trim() && createAndPut()} />
 				<button disabled={!newFolder.trim()} onclick={createAndPut}>Создать и положить</button>
 			</div>
+		{:else if step === 'space'}
+			<p class="muted">Запись переедет {mem ? 'во «Входящие»' : 'в «Память»'} целиком, с текстом и оформлением, и будет ждать там.</p>
+			<ul class="list">
+				{#each other.folders as f (f.id)}
+					<li>
+						<button class="row" disabled={busy} onclick={() => across(f.id)}><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={20} /> {f.name}</button>
+					</li>
+				{/each}
+				<li><button class="row" disabled={busy} onclick={() => across(null)}><FolderIcon size={18} /> Без папки</button></li>
+			</ul>
 		{:else if step === 'practice'}
 			<p class="muted">Текст допишется в конец заметки «Всегда» пунктом чеклиста.</p>
 			{@render practiceTree(toPractice, false)}
@@ -286,6 +392,52 @@
 </div>
 
 <style>
+	.wordf {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 10px;
+		margin: 10px 0 4px;
+	}
+	.wordf fieldset {
+		margin: 0;
+		padding: 0;
+		border: 0;
+		display: grid;
+		gap: 8px;
+	}
+	.wordf legend,
+	.wfield span {
+		padding: 0 0 4px;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--muted);
+	}
+	.wrow {
+		display: grid;
+		grid-template-columns: 76px minmax(0, 1fr);
+		align-items: center;
+		gap: 8px;
+		font-size: 14px;
+	}
+	.wfield {
+		display: grid;
+		gap: 4px;
+	}
+	.wordf input,
+	.wordf textarea {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 10px 12px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		font-size: 16px;
+	}
+	.wordf textarea {
+		resize: vertical;
+	}
 	.backdrop {
 		position: fixed;
 		inset: 0;

@@ -24,7 +24,12 @@
 	import RichEditor from '../RichEditor.svelte';
 	import NoteInline from '../NoteInline.svelte';
 	import { firstTextBlock } from '../note.js';
-	import { inbox } from './state.svelte.js';
+	import { inbox, memory, type Inbox } from './state.svelte.js';
+	import Cloud from '@lucide/svelte/icons/cloud';
+	import Segmented from '../Segmented.svelte';
+	import MemoryCloud from './MemoryCloud.svelte';
+	import { isLang, LANGS, SITUATIONS, type Lang, type Situation } from '../memory.js';
+	import { wordOf } from '../inbox.js';
 
 	/**
 	 * Spec 008 — «Входящие»: a field on top to write, the items newest first, a tap opens one for sorting,
@@ -39,29 +44,44 @@
 		onChanged: () => void;
 		/** Spec 010: the Sunday flow inbox → review → plan; shown while last week's review waits */
 		reviewNext?: boolean;
+		/** 29.12.2026: the space shown — «Входящие» (default) or «Память», the same engine */
+		box?: Inbox;
+		/** the cursor in the write field at once (a Shortcut's /memory?new=1) */
+		focusWrite?: boolean;
 	}
-	let { practices, today, onChanged, reviewNext = false }: Props = $props();
+	let { practices, today, onChanged, reviewNext = false, box = inbox, focusWrite = false }: Props = $props();
+	onMount(() => {
+		if (focusWrite) setTimeout(() => quick?.focus(), 300);
+	});
+	// svelte-ignore state_referenced_locally
+	const mem = box.space === 'memory';
+	/** this space's keys on the device; «Входящие» keep their old ones */
+	// svelte-ignore state_referenced_locally
+	const K = (k: string) => `${box.space}-${k}`;
 
 	/* 12.12.2026: the write field is a formatted note — colour and marker by the hook above it, folded by default */
 	let quick = $state<RichEditor | undefined>();
 	let draftEmpty = $state(true);
 	let openItem = $state<InboxItemView | null>(null);
-	let showHistory = $state(false);
+	// svelte-ignore state_referenced_locally
+	let showHistory = $state(box.space === 'memory');
 	const now = $derived(new Date(`${today}T23:59:59`));
 
 	// ── folders ─────────────────────────────────────────────────────────────
-	type View = 'list' | 'tree' | 'folders' | 'map';
+	type View = 'list' | 'tree' | 'folders' | 'map' | 'cloud';
 	const VIEWS: [View, string, typeof ListIcon][] = [
 		['list', 'Списком', ListIcon],
 		['tree', 'Деревом', FolderTree],
 		['folders', 'Папками', LayoutGrid],
-		['map', 'Картой: папка тем больше, чем больше в ней записей', LayoutDashboard]
+		['map', 'Картой: папка тем больше, чем больше в ней записей', LayoutDashboard],
+		// 29.12.2026 (owner): «увидеть все слова визуально… сразу по всем пробежаться, нажать на то что интересно»
+		...(mem ? ([['cloud', 'Облаком: все записи разом, ждущее — крупнее', Cloud]] as [View, string, typeof ListIcon][]) : [])
 	];
 	let view = $state<View>('list');
 	let sort = $state<InboxSort>('created');
 	let folded = $state<Record<string, boolean>>({});
 	/** the folder in the form: id null — a new one */
-	let form = $state<{ id: number | null; name: string; imageKind: 'icon' | 'emoji' | 'text'; imageValue: string; color: string } | null>(null);
+	let form = $state<{ id: number | null; name: string; imageKind: 'icon' | 'emoji' | 'text'; imageValue: string; color: string; kind?: string | null } | null>(null);
 	let picking = $state(false);
 	let formError = $state<string | null>(null);
 	let mouse = $state(false);
@@ -77,24 +97,52 @@
 	};
 	onMount(() => {
 		try {
-			const v = JSON.parse(localStorage.getItem('inbox-view') ?? 'null');
+			const v = JSON.parse(localStorage.getItem(K('view')) ?? 'null');
 			if (VIEWS.some((x) => x[0] === v)) view = v;
-			const so = JSON.parse(localStorage.getItem('inbox-sort') ?? 'null');
+			const so = JSON.parse(localStorage.getItem(K('sort')) ?? 'null');
 			if (INBOX_SORTS.some((x) => x[0] === so)) sort = so;
-			folded = JSON.parse(localStorage.getItem('inbox-folded') ?? '{}') ?? {};
+			folded = JSON.parse(localStorage.getItem(K('folded')) ?? '{}') ?? {};
 		} catch {
 			/* ignore */
 		}
 		mouse = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 	});
 
-	const folders = $derived(sortFolders(inbox.folders, inbox.open, sort));
-	const folderOf = (i: InboxItemView) => inbox.folders.find((f) => f.id === i.folderId) ?? null;
-	const itemsOf = (id: number) => sortItems(inbox.open.filter((i) => i.folderId === id), sort);
-	const loose = $derived(sortItems(inbox.open.filter((i) => !folderOf(i)), sort));
+	const folders = $derived(sortFolders(box.folders, box.open, sort));
+	const folderOf = (i: InboxItemView) => box.folders.find((f) => f.id === i.folderId) ?? null;
+	const itemsOf = (id: number) => sortItems(box.open.filter((i) => i.folderId === id), sort);
+	const loose = $derived(sortItems(box.open.filter((i) => !folderOf(i)), sort));
 	/** the folder the screen is in; a deleted one drops back to all */
-	const cur = $derived(inbox.current === 'none' ? 'none' : (inbox.folders.find((f) => f.id === inbox.current) ?? null));
-	const shown = $derived(cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(inbox.open, sort));
+	const cur = $derived(box.current === 'none' ? 'none' : (box.folders.find((f) => f.id === box.current) ?? null));
+	/*
+	 * 29.12.2026, «Память»: inside a folder of words the language and the place are chosen for the next word and
+	 * filter its list (a second tap clears them — all are shown); what was found or learnt stays below, «Усвоено».
+	 */
+	const wordsHere = $derived(mem && !!cur && cur !== 'none' && cur.kind === 'words');
+	let lang = $state<Lang | null>('he');
+	let situation = $state<Situation | null>(null);
+	onMount(() => {
+		if (!mem) return;
+		const l = localStorage.getItem('memory.lang');
+		lang = l === 'all' ? null : isLang(l) ? l : 'he';
+	});
+	$effect(() => {
+		if (mem) localStorage.setItem('memory.lang', lang ?? 'all');
+	});
+	const fits = (i: InboxItemView) => !wordsHere || ((!lang || i.lang === lang) && (!situation || i.situation === situation));
+	const inCur = (i: InboxItemView) => (cur === 'none' ? !folderOf(i) : cur ? i.folderId === cur.id : true);
+	const shown = $derived((cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(box.open, sort)).filter(fits));
+	/** «Память»: what was gathered here (all of it, for good); «Входящие»: the last days' history */
+	const gathered = $derived(mem ? box.history.filter((i) => i.status === 'done' && inCur(i) && fits(i)) : box.history);
+	const LANG_LABEL = Object.fromEntries(LANGS.map((l) => [l.key, l.label])) as Record<Lang, string>;
+	const weekText = $derived.by(() => {
+		if (!wordsHere || cur === 'none' || !cur) return null;
+		const from = new Date(now.getTime() - 7 * 86_400_000).toISOString();
+		const recent = [...box.open, ...box.history].filter((i) => i.folderId === cur.id && i.createdAt >= from);
+		if (!recent.length) return null;
+		const by = LANGS.map((l) => [l, recent.filter((i) => i.lang === l.key).length] as const).filter(([, n]) => n);
+		return `За 7 дней: ${recent.length}${by.length ? ' · ' + by.map(([l, n]) => `${l.key === 'en' ? l.label : l.label.toLowerCase()} ${n}`).join(', ') : ''}`;
+	});
 
 	/*
 	 * 19.12.2026 (owner): «дополнительный вид TreeMap, и он будет по размерам папок… текст должен быть видимый и
@@ -107,32 +155,34 @@
 	const mapH = $derived(Math.round(Math.max(320, Math.min(560, mapW * 1.15))));
 	const MAP_GAP = 4;
 	const mapEntries = $derived<MapEntry[]>([
-		...folders.map((f) => ({ key: f.id, name: f.name, color: f.color, folder: f, n: inbox.open.filter((i) => i.folderId === f.id).length })),
+		...folders.map((f) => ({ key: f.id, name: f.name, color: f.color, folder: f, n: box.open.filter((i) => i.folderId === f.id).length })),
 		{ key: 'none' as const, name: 'Без папки', color: 'slate', folder: null, n: loose.length }
 	]);
 	const mapCells = $derived(treemap(mapEntries, (e) => e.n, mapW, mapH));
 	const emptyFolders = $derived(mapEntries.filter((e) => !e.n && e.folder));
 	function setView(v: View) {
 		view = v;
-		inbox.current = null;
-		keep('inbox-view', v);
+		box.current = null;
+		keep(K('view'), v);
 	}
 	function fold(k: string) {
 		folded[k] = !folded[k];
-		keep('inbox-folded', folded);
+		keep(K('folded'), folded);
 	}
 	function edit(f: InboxFolderView | null) {
 		form = f ? { id: f.id, name: f.name, imageKind: f.imageKind, imageValue: f.imageValue, color: f.color } : { id: null, name: '', imageKind: 'text', imageValue: '', color: 'slate' };
+		// «Память»: a folder of words — its records have the language, the place, three words and a phrase
+		if (mem) form.kind = f?.kind === 'words' ? 'words' : null;
 		formError = null;
 	}
 	async function saveFolder() {
 		if (!form) return;
 		const { id, ...fields } = form;
 		try {
-			const r = await inbox.act(id ? { action: 'folderEdit', id, ...fields } : { action: 'folderCreate', ...fields });
-			await inbox.load();
+			const r = await box.act(id ? { action: 'folderEdit', id, ...fields } : { action: 'folderCreate', ...fields, space: box.space });
+			await box.load();
 			// a new folder is entered at once: the next thought goes into it
-			if (!id) inbox.current = (r.folder as InboxFolderView).id;
+			if (!id) box.current = (r.folder as InboxFolderView).id;
 			form = null;
 		} catch (e) {
 			formError = (e as Error).message;
@@ -140,13 +190,13 @@
 	}
 	async function removeFolder() {
 		if (!form?.id) return;
-		const n = inbox.open.filter((i) => i.folderId === form!.id).length;
+		const n = box.open.filter((i) => i.folderId === form!.id).length;
 		if (!confirm(`Удалить папку «${form.name}»?${n ? ` Записи (${n}) останутся — без папки.` : ''}`)) return;
 		try {
-			await inbox.act({ action: 'folderDelete', id: form.id });
-			if (inbox.current === form.id) inbox.current = null;
+			await box.act({ action: 'folderDelete', id: form.id });
+			if (box.current === form.id) box.current = null;
 			form = null;
-			await inbox.load();
+			await box.load();
 		} catch (e) {
 			formError = (e as Error).message;
 		}
@@ -168,11 +218,11 @@
 	}
 	function drop(e: DragEvent, target: number | 'none') {
 		e.preventDefault();
-		const i = inbox.open.find((x) => x.id === dragId);
+		const i = box.open.find((x) => x.id === dragId);
 		dragId = null;
 		over = null;
 		const to = target === 'none' ? null : target;
-		if (i && (i.folderId ?? null) !== to) inbox.move([i], to);
+		if (i && (i.folderId ?? null) !== to) box.move([i], to);
 	}
 
 	// ── «Куда?»: a swipe right throws the row into a folder — one swipe and one tap (owner 30.11.2026) ─────
@@ -181,7 +231,7 @@
 	let recent = $state<number[]>([]);
 	onMount(() => {
 		try {
-			recent = JSON.parse(localStorage.getItem('inbox-recent-folders') ?? '[]') ?? [];
+			recent = JSON.parse(localStorage.getItem(K('recent-folders')) ?? '[]') ?? [];
 		} catch {
 			/* ignore */
 		}
@@ -203,14 +253,14 @@
 		tossing = null;
 		if (id !== null) {
 			recent = [id, ...recent.filter((x) => x !== id)].slice(0, 20);
-			keep('inbox-recent-folders', recent);
+			keep(K('recent-folders'), recent);
 		}
-		await inbox.move([i], id);
+		await box.move([i], id);
 	}
 	async function tossToNew() {
 		try {
-			const r = await inbox.act({ action: 'folderCreate', name: tossName });
-			await inbox.load();
+			const r = await box.act({ action: 'folderCreate', name: tossName, space: box.space });
+			await box.load();
 			await tossTo((r.folder as InboxFolderView).id);
 		} catch (e) {
 			formError = (e as Error).message;
@@ -219,12 +269,12 @@
 	function tossDone() {
 		const i = tossing;
 		tossing = null;
-		if (i) inbox.close(i, 'done');
+		if (i) box.close(i, 'done');
 	}
 
 	async function save() {
 		const d = quick?.take();
-		if (d) await inbox.add(d, cur && cur !== 'none' ? cur.id : null);
+		if (d) await box.add(d, cur && cur !== 'none' ? cur.id : null, null, wordsHere ? { lang, situation } : {});
 	}
 
 	const fmtTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -267,7 +317,7 @@
 		const dx = swipe.dx;
 		swiped = swipe.locked;
 		swipe = null;
-		if (dx < -90) inbox.close(i, 'delete');
+		if (dx < -90) box.close(i, 'delete');
 		else if (dx > 90) toss(i);
 	}
 	function tap(i: InboxItemView) {
@@ -278,12 +328,12 @@
 	const STATUS: Record<string, string> = { done: 'Сделано', deleted: 'Удалено', processed: 'Разобрано' };
 	async function restore(i: InboxItemView) {
 		try {
-			await inbox.act({ action: 'restore', id: i.id });
-			inbox.say('Снова во входящих');
+			await box.act({ action: 'restore', id: i.id });
+			box.say('Снова во входящих');
 		} catch (e) {
-			inbox.error = (e as Error).message;
+			box.error = (e as Error).message;
 		}
-		await inbox.load();
+		await box.load();
 	}
 </script>
 
@@ -307,8 +357,9 @@
 			onpointercancel={() => (swipe = null)}
 			onclick={() => tap(i)}
 		>
-			<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
+			<span class="t">{#if mem && wordOf(i)}<b class="word">{wordOf(i)}</b>{' · '}{/if}{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
 			<span class="meta">
+				{#if mem && i.lang}{LANG_LABEL[i.lang]}{' · '}{/if}
 				{#if i.showOn === 'pressure'}<span class="pin" title="Показывается в «Давлении»" aria-label="Показывается в «Давлении»"><HeartPulse size={12} /></span>{/if}
 				{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}
 				{when(sort === 'updated' ? i.updatedAt : i.createdAt)}{#if sort === 'updated' && i.updatedAt !== i.createdAt}{' · изм.'}{/if}
@@ -335,14 +386,25 @@
 			compact
 			grow
 			label="Новая запись"
-			placeholder={cur && cur !== 'none' ? `Записать мысль в «${cur.name}»…` : 'Записать мысль…'}
+			placeholder={wordsHere ? 'Что хотели сказать — другими словами' : cur && cur !== 'none' ? `Записать в «${cur.name}»…` : mem ? 'Записать в Память…' : 'Записать мысль…'}
 			onSubmit={save}
 		/>
 	</div>
 	{#if !draftEmpty}<button class="save" onclick={save}>Готово</button>{/if}
 </div>
+{#if wordsHere}
+	<!-- a folder of words: the language and the place of the next word, and the filter of the list below -->
+	<div class="wordbar">
+		<Segmented bind:value={lang} options={LANGS} label="Язык слова — и фильтр списка" optional />
+		<Segmented bind:value={situation} options={SITUATIONS} label="Где — и фильтр списка" optional />
+		{#if lang || situation}
+			<p class="hint left">Показано: {[lang ? LANG_LABEL[lang] : null, situation ? SITUATIONS.find((x) => x.key === situation)?.label : null].filter(Boolean).join(' · ')} <button class="link" onclick={() => ((lang = null), (situation = null))}>Показать все</button></p>
+		{/if}
+		{#if weekText}<p class="hint left">{weekText}</p>{/if}
+	</div>
+{/if}
 
-{#if inbox.error}<p class="error" role="alert">{inbox.error}</p>{/if}
+{#if box.error}<p class="error" role="alert">{box.error}</p>{/if}
 
 <div class="bar">
 	<div class="seg" role="radiogroup" aria-label="Вид">
@@ -350,7 +412,7 @@
 			<button role="radio" aria-checked={view === v} class:on={view === v} aria-label={label} title={label} onclick={() => setView(v)}><Icon size={18} /></button>
 		{/each}
 	</div>
-	<select aria-label="Порядок" value={sort} onchange={(e) => ((sort = e.currentTarget.value as InboxSort), keep('inbox-sort', sort))}>
+	<select aria-label="Порядок" value={sort} onchange={(e) => ((sort = e.currentTarget.value as InboxSort), keep(K('sort'), sort))}>
 		{#each INBOX_SORTS as [k, t] (k)}<option value={k}>{t}</option>{/each}
 	</select>
 	<span class="grow"></span>
@@ -360,7 +422,7 @@
 {#if cur}
 	<!-- inside a folder: the way back, its name, its menu; a row dragged onto «Все» leaves the folder -->
 	<div class="crumb">
-		<button class="back" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (inbox.current = null)}><ChevronLeft size={18} />Все</button>
+		<button class="back" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (box.current = null)}><ChevronLeft size={18} />Все</button>
 		{#if cur === 'none'}
 			<span class="name"><FolderIcon size={18} /> Без папки</span>
 		{:else}
@@ -371,14 +433,14 @@
 	{#if shown.length}
 		{@render rows(shown, false)}
 	{:else}
-		<p class="empty">В папке пусто. Запиши мысль — она ляжет сюда.</p>
+		<p class="empty">{wordsHere && (lang || situation) ? 'По выбранному ничего не ждёт.' : mem ? 'Здесь ничего не ждёт. Запиши — ляжет сюда.' : 'В папке пусто. Запиши мысль — она ляжет сюда.'}</p>
 	{/if}
 {:else if view === 'folders'}
 	<ul class="tiles">
 		{#each folders as f (f.id)}
-			{@const n = inbox.open.filter((i) => i.folderId === f.id).length}
+			{@const n = box.open.filter((i) => i.folderId === f.id).length}
 			<li>
-				<button class="tile" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} onclick={() => (inbox.current = f.id)}>
+				<button class="tile" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} onclick={() => (box.current = f.id)}>
 					<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={40} />
 					<span class="tn">{f.name}</span>
 					<span class="meta">{n || 'пусто'}</span>
@@ -387,7 +449,7 @@
 		{/each}
 		{#if loose.length || folders.length}
 			<li>
-				<button class="tile" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (inbox.current = 'none')}>
+				<button class="tile" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (box.current = 'none')}>
 					<span class="plain"><FolderIcon size={22} /></span>
 					<span class="tn">Без папки</span>
 					<span class="meta">{loose.length || 'пусто'}</span>
@@ -399,7 +461,7 @@
 		</li>
 	</ul>
 {:else if view === 'map'}
-	{#if inbox.open.length}
+	{#if box.open.length}
 		<div class="tmap" bind:clientWidth={mapW} style:height="{mapH}px" role="group" aria-label="Папки по числу записей">
 			{#each mapCells as c (c.item.key)}
 				{@const e = c.item}
@@ -415,7 +477,7 @@
 					ondragover={(ev) => dragOver(ev, e.key)}
 					ondragleave={() => (over = null)}
 					ondrop={(ev) => drop(ev, e.key)}
-					onclick={() => (inbox.current = e.key)}
+					onclick={() => (box.current = e.key)}
 				>
 					{#if size !== 'small'}
 						<span class="cn">
@@ -432,14 +494,14 @@
 		{#if emptyFolders.length}
 			<div class="empties" aria-label="Пустые папки">
 				{#each emptyFolders as e (e.key)}
-					<button class="chip-btn" class:over={over === e.key} ondragover={(ev) => dragOver(ev, e.key)} ondragleave={() => (over = null)} ondrop={(ev) => drop(ev, e.key)} onclick={() => (inbox.current = e.key)}>
+					<button class="chip-btn" class:over={over === e.key} ondragover={(ev) => dragOver(ev, e.key)} ondragleave={() => (over = null)} ondrop={(ev) => drop(ev, e.key)} onclick={() => (box.current = e.key)}>
 						{#if e.folder}<GoalImage kind={e.folder.imageKind} value={e.folder.imageValue} color={e.folder.color} title={e.folder.name} size={16} soft />{/if}{e.name}
 					</button>
 				{/each}
 			</div>
 		{/if}
 	{:else}
-		<p class="empty">Входящие пусты. Запиши мысль — разберёшь потом.</p>
+		<p class="empty">{mem ? 'Память пуста. Запиши слово, наставление или вопрос.' : 'Входящие пусты. Запиши мысль — разберёшь потом.'}</p>
 	{/if}
 {:else if view === 'tree' && folders.length}
 	{#each folders as f (f.id)}
@@ -449,7 +511,7 @@
 				<button class="bfold" aria-expanded={!folded[f.id]} aria-label="{folded[f.id] ? 'Раскрыть' : 'Свернуть'}: {f.name}" onclick={() => fold(String(f.id))}>
 					{#if folded[f.id]}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
 				</button>
-				<button class="bname" onclick={() => (inbox.current = f.id)}>
+				<button class="bname" onclick={() => (box.current = f.id)}>
 					<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={22} />
 					<b>{f.name}</b><span class="meta">{list.length}</span>
 				</button>
@@ -463,26 +525,47 @@
 			<button class="bfold" aria-expanded={!folded.none} aria-label="{folded.none ? 'Раскрыть' : 'Свернуть'}: без папки" onclick={() => fold('none')}>
 				{#if folded.none}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
 			</button>
-			<button class="bname" onclick={() => (inbox.current = 'none')}><span class="plain small"><FolderIcon size={16} /></span><b>Без папки</b><span class="meta">{loose.length}</span></button>
+			<button class="bname" onclick={() => (box.current = 'none')}><span class="plain small"><FolderIcon size={16} /></span><b>Без папки</b><span class="meta">{loose.length}</span></button>
 		</div>
 		{#if !folded.none && loose.length}<div class="bbody">{@render rows(loose, false)}</div>{/if}
 	</section>
-{:else if inbox.open.length}
+{:else if view === 'cloud'}
+	<MemoryCloud items={[...box.open, ...box.history.filter((i) => i.status === 'done')]} folders={box.folders} {now} onOpen={(i) => (openItem = i)} />
+{:else if box.open.length}
 	{@render rows(shown, true)}
 {:else}
-	<p class="empty">Входящие пусты. Запиши мысль — разберёшь потом.</p>
+	<p class="empty">{mem ? 'Всё усвоено или пока пусто. Запиши — появится здесь.' : 'Входящие пусты. Запиши мысль — разберёшь потом.'}</p>
 {/if}
-{#if inbox.open.length}
-	<p class="hint">Тап — разобрать или переложить в папку. {mouse ? 'Мышкой запись перетаскивается на папку.' : 'Свайп вправо — в папку или «сделано», влево — удалить.'}</p>
+{#if box.open.length && view !== 'cloud'}
+	<p class="hint">{mem ? 'Тап — открыть.' : 'Тап — разобрать или переложить в папку.'} {mouse ? 'Мышкой запись перетаскивается на папку.' : `Свайп вправо — в папку или «${mem ? 'усвоено' : 'сделано'}», влево — удалить.`}</p>
 {/if}
 
-{#if inbox.history.length}
+{#if mem && gathered.length && view !== 'cloud'}
+	<!-- «Память»: what was found or learnt stays — a tap opens it, to read again or to take it back to work -->
 	<button class="hist-toggle" aria-expanded={showHistory} onclick={() => (showHistory = !showHistory)}>
-		История · {inbox.history.length}
+		{wordsHere ? 'Найдено' : 'Усвоено'} · {gathered.length}
 	</button>
 	{#if showHistory}
 		<ul class="items history">
-			{#each inbox.history as i (i.clientId)}
+			{#each gathered as i (i.clientId)}
+				{@const b = firstTextBlock(i.text)}
+				{@const f = !cur ? folderOf(i) : null}
+				<li>
+					<button class="item done-row" onclick={() => (openItem = i)}>
+						<span class="t">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{' · '}{/if}{#if b}<NoteInline nodes={b.content} links={false} />{/if}</span>
+						<span class="meta">{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}{when(i.closedAt ?? i.createdAt)}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+{:else if !mem && box.history.length}
+	<button class="hist-toggle" aria-expanded={showHistory} onclick={() => (showHistory = !showHistory)}>
+		История · {box.history.length}
+	</button>
+	{#if showHistory}
+		<ul class="items history">
+			{#each box.history as i (i.clientId)}
 				{@const b = firstTextBlock(i.text)}
 				<li class="hrow">
 					<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}<span class="meta">{i.target ?? STATUS[i.status]} · {when(i.closedAt ?? i.createdAt)}</span></span>
@@ -513,7 +596,7 @@
 			{#if tossName.trim()}<button class="primary narrow" onclick={tossToNew}>Создать</button>{/if}
 		</div>
 		{#if formError}<p class="error" role="alert">{formError}</p>{/if}
-		<button class="quiet" onclick={tossDone}>✓ Сделано — убрать из входящих</button>
+		<button class="quiet" onclick={tossDone}>{mem ? '✓ Усвоено' : '✓ Сделано — убрать из входящих'}</button>
 	</div>
 {/if}
 
@@ -532,6 +615,9 @@
 				<button role="radio" aria-checked={f.color === k} class:on={f.color === k} style="--c:{palette[k].light}" aria-label={palette[k].name} onclick={() => (f.color = k)}></button>
 			{/each}
 		</div>
+		{#if mem}
+			<label class="wordsw"><input type="checkbox" checked={f.kind === 'words'} onchange={(e) => (f.kind = e.currentTarget.checked ? 'words' : null)} /> Папка слов: язык, «где», три перевода и фраза</label>
+		{/if}
 		{#if formError}<p class="error" role="alert">{formError}</p>{/if}
 		<button class="primary" disabled={!f.name.trim()} onclick={saveFolder}>{f.id ? 'Сохранить' : 'Создать и войти'}</button>
 		{#if f.id}<button class="quiet" onclick={removeFolder}>Удалить папку</button>{/if}
@@ -550,10 +636,48 @@
 {/if}
 
 {#if openItem}
-	<ItemSheet item={openItem} {practices} {today} onClose={() => (openItem = null)} {onChanged} />
+	<ItemSheet item={openItem} {practices} {today} {box} onClose={() => (openItem = null)} {onChanged} />
 {/if}
 
 <style>
+	.wordsw {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 44px;
+		font-size: 15px;
+	}
+	.wordsw input {
+		width: 20px;
+		height: 20px;
+	}
+	.history li + li {
+		margin-top: 6px;
+	}
+	.wordbar {
+		display: grid;
+		gap: 8px;
+		margin: -4px 0 12px;
+		--seg-bg: var(--surface);
+	}
+	.hint.left {
+		text-align: start;
+		margin: 0;
+	}
+	.link {
+		border: none;
+		background: none;
+		padding: 4px 0;
+		color: var(--link);
+		font: inherit;
+		cursor: pointer;
+	}
+	.word {
+		font-weight: 700;
+	}
+	.done-row .t {
+		color: var(--muted);
+	}
 	.write {
 		display: flex;
 		gap: 8px;

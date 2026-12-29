@@ -281,6 +281,13 @@
       "when": 1798527407027,
       "tag": "0039_omniscient_jigsaw",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1798530856048,
+      "tag": "0040_deep_magdalene",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { cacheInbox, cachedInbox, dropInbox, enqueueInbox, flush, pendingInbox } from '../store.js';
-import { joinDoc, plainToDoc, type InboxFolderView, type InboxItemView, type ShowPlace } from '../inbox.js';
+import { joinDoc, plainToDoc, type InboxFolderView, type InboxItemView, type ShowPlace, type Space, type WordFields } from '../inbox.js';
 import { isEmptyNote, type NoteDoc } from '../note.js';
 import type { DateStr } from '../dates.js';
 
@@ -22,8 +22,13 @@ function newId(): string {
 /**
  * Spec 008 — the inbox on the device: the server list plus writes still waiting in the offline queue,
  * so a thought written without network is in the list (and the counter) at once.
+ * 29.12.2026: one store per space — «Входящие» and «Память» are the same engine.
  */
-class Inbox {
+export class Inbox {
+	readonly space: Space;
+	constructor(space: Space) {
+		this.space = space;
+	}
 	open = $state<InboxItemView[]>([]);
 	history = $state<InboxItemView[]>([]);
 	folders = $state<InboxFolderView[]>([]);
@@ -37,6 +42,11 @@ class Inbox {
 	private today: DateStr = '';
 	private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+	/** what «done» is called here */
+	get doneWord() {
+		return this.space === 'memory' ? 'Усвоено' : 'Сделано';
+	}
+
 	say(msg: string) {
 		this.toast = msg;
 		clearTimeout(this.toastTimer);
@@ -46,14 +56,14 @@ class Inbox {
 	private async withPending(server: InboxItemView[]) {
 		const known = new Set(server.map((i) => i.clientId));
 		const waiting = (await pendingInbox())
-			.filter((w) => !known.has(w.clientId))
+			.filter((w) => !known.has(w.clientId) && (w.space ?? 'inbox') === this.space)
 			.map<InboxItemView>((w) => ({ id: null, ...w, updatedAt: w.createdAt, status: 'open', closedAt: null, target: null, pending: true }));
 		return [...waiting, ...server].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 	}
 
 	async init(today: DateStr) {
 		this.today = today;
-		const cached = await cachedInbox();
+		const cached = this.space === 'inbox' ? await cachedInbox() : undefined;
 		if (cached) this.open = await this.withPending(cached.filter((i) => !i.pending));
 		await this.load();
 	}
@@ -62,7 +72,7 @@ class Inbox {
 		this.today = today;
 		await flush().catch(() => 0);
 		try {
-			const r = await fetch(`/api/inbox?today=${today}`);
+			const r = await fetch(`/api/inbox?today=${today}${this.space === 'inbox' ? '' : `&space=${this.space}`}`);
 			if (!r.ok) throw new Error();
 			const d = await r.json();
 			this.open = await this.withPending(d.open);
@@ -70,7 +80,7 @@ class Inbox {
 			this.folders = d.folders ?? [];
 			this.sort = { days: d.days, planned: d.planned, categories: d.categories, goals: d.goals };
 			this.error = null;
-			await cacheInbox(d.open);
+			if (this.space === 'inbox') await cacheInbox(d.open);
 		} catch {
 			this.open = await this.withPending(this.open.filter((i) => !i.pending));
 		}
@@ -80,13 +90,14 @@ class Inbox {
 	 * Quick capture: into the list at once, then the queue, then the server when there is network. The text is plain
 	 * (the capture sheet) or a formatted note (the inbox's write field, 12.12.2026).
 	 */
-	async add(text: string | NoteDoc, folderId: number | null = null, showOn: ShowPlace | null = null) {
+	async add(text: string | NoteDoc, folderId: number | null = null, showOn: ShowPlace | null = null, word: Pick<WordFields, 'lang' | 'situation'> = {}) {
 		const doc = typeof text === 'string' ? plainToDoc(text) : joinDoc('', text);
 		if (isEmptyNote(doc)) return;
-		const w = { clientId: newId(), text: doc, createdAt: new Date().toISOString(), folderId, ...(showOn ? { showOn } : {}) };
+		const memory = this.space === 'memory';
+		const w = { clientId: newId(), text: doc, createdAt: new Date().toISOString(), folderId, ...(showOn ? { showOn } : {}), ...(memory ? { space: this.space, ...word } : {}) };
 		this.open = [{ id: null, ...w, updatedAt: w.createdAt, status: 'open', closedAt: null, target: null, pending: true }, ...this.open];
 		const f = this.folders.find((x) => x.id === folderId);
-		this.say(f ? `В папке «${f.name}»` : 'Во входящих');
+		this.say(f ? `В папке «${f.name}»` : memory ? 'В Памяти' : 'Во входящих');
 		await enqueueInbox(w);
 		await this.load();
 	}
@@ -107,15 +118,19 @@ class Inbox {
 	}
 
 	/** Into a folder or out of any: at once on the screen, then on the server. Offline writes wait for the network. */
-	async move(items: InboxItemView[], folderId: number | null) {
+	async move(items: InboxItemView[], folderId: number | null, space?: Space) {
 		const ids = items.filter((i) => i.id !== null).map((i) => i.id!);
 		if (!ids.length) return (this.error = 'Запись ещё не отправлена: переложить её можно, когда будет связь');
 		const set = new Set(ids);
-		this.open = this.open.map((i) => (i.id !== null && set.has(i.id) ? { ...i, folderId } : i));
+		// into a folder of the other space, or into the other space — it leaves this list at once
+		const away = (folderId !== null && !this.folders.some((f) => f.id === folderId)) || (!!space && space !== this.space);
+		this.open = away
+			? this.open.filter((i) => i.id === null || !set.has(i.id))
+			: this.open.map((i) => (i.id !== null && set.has(i.id) ? { ...i, folderId } : i));
 		try {
-			await this.act({ action: 'move', ids, folderId });
+			await this.act({ action: 'move', ids, folderId, ...(space ? { space } : {}) });
 			const f = this.folders.find((x) => x.id === folderId);
-			this.say(f ? `В папке «${f.name}»` : 'Без папки');
+			this.say(f ? `В папке «${f.name}»` : space && space !== this.space ? (space === 'memory' ? 'В Памяти' : 'Во входящих') : 'Без папки');
 		} catch (e) {
 			this.error = (e as Error).message;
 		}
@@ -139,12 +154,12 @@ class Inbox {
 		this.open = this.open.filter((i) => i.clientId !== item.clientId);
 		if (item.id === null) {
 			await dropInbox(item.clientId);
-			this.say(action === 'done' ? 'Сделано' : 'Удалено');
+			this.say(action === 'done' ? this.doneWord : 'Удалено');
 			return;
 		}
 		try {
 			await this.act({ action, id: item.id });
-			this.say(action === 'done' ? 'Сделано' : 'Удалено');
+			this.say(action === 'done' ? this.doneWord : 'Удалено');
 		} catch (e) {
 			this.error = (e as Error).message;
 		}
@@ -152,4 +167,6 @@ class Inbox {
 	}
 }
 
-export const inbox = new Inbox();
+export const inbox = new Inbox('inbox');
+/** 29.12.2026: «Память» — the same engine, its own records and folders */
+export const memory = new Inbox('memory');

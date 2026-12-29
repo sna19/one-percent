@@ -208,7 +208,11 @@ export const inboxFolders = sqliteTable('inbox_folders', {
 	imageValue: text('image_value').notNull().default(''),
 	color: text('color').notNull().default('slate'),
 	createdAt: text('created_at').notNull(),
-	updatedAt: text('updated_at').notNull()
+	updatedAt: text('updated_at').notNull(),
+	/** 29.12.2026: «Входящие» (inbox) or «Память» (memory) — one engine, two spaces */
+	space: text('space').notNull().default('inbox'),
+	/** what a «Память» folder was made for: words (its records have the word's fields), teaching, question, behavior */
+	kind: text('kind')
 });
 
 export const inboxItems = sqliteTable('inbox_items', {
@@ -225,7 +229,16 @@ export const inboxItems = sqliteTable('inbox_items', {
 	/** where it was sorted to, for «История»: «Заметка «Всегда»: Итальянский», «Новая цель: …» */
 	target: text('target'),
 	/** 19.12.2026 — shown at the top of another screen as well: null or 'pressure' («Давление») */
-	showOn: text('show_on')
+	showOn: text('show_on'),
+	/** 29.12.2026: the space the record is in, as its folder's */
+	space: text('space').notNull().default('inbox'),
+	/** a lost word («Память»): the language it did not come in, where; found — in three languages, a phrase */
+	lang: text('lang'),
+	situation: text('situation'),
+	he: text('he'),
+	en: text('en'),
+	ru: text('ru'),
+	phrase: text('phrase')
 });
 
 /**
@@ -557,6 +570,7 @@ export const foodTags = sqliteTable(
  * «Память» (owner 14.12.2026): a word that did not come — what was meant, in which language, where; later the word
  * found in Hebrew, English and Russian and a phrase from his own life. Found, it becomes a card to repeat.
  */
+/** «Память» before 29.12.2026: moved into inbox_items (space «memory») at start by `moveMemoryWords`; kept empty. */
 export const memoryWords = sqliteTable('memory_words', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	/** word | teaching | question | behavior (29.12.2026) */

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { openDb } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { goals, planItems, practices } from './schema.js';
-import { createFolder, deleteFolder, moveItems, updateFolder, closeItem, createItem, dayChoices, editItem, listInbox, openCount, restoreItem, setShowOn, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
+import { createFolder, deleteFolder, moveItems, updateFolder, closeItem, createItem, setWord, listFolders, dayChoices, editItem, listInbox, openCount, restoreItem, setShowOn, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
 import { goalSteps } from './steps.js';
 import { plainToDoc, sortFolders, sortItems } from '../inbox.js';
 import { applySource } from './plan.js';
@@ -172,5 +172,91 @@ describe('inbox items shown on «Давление» (19.12.2026)', () => {
 		closeItem(db, a.id!, 'done');
 		expect(listInbox(db).open.filter((i) => i.showOn === 'pressure')).toHaveLength(0);
 		expect(() => setShowOn(db, a.id!, null)).toThrow();
+	});
+});
+
+describe('«Память» — the second space of the same engine (29.12.2026)', () => {
+	const at = () => new Date().toISOString();
+	it('starts with its four folders; spaces do not mix; the tab counts only «Входящие»', () => {
+		const { db, add } = setup();
+		const mem = listFolders(db, 'memory');
+		expect(mem.map((f) => [f.name, f.kind])).toEqual([
+			['Вопросы', 'question'],
+			['Наставления', 'teaching'],
+			['Поведение', 'behavior'],
+			['Слова', 'words']
+		]);
+		expect(listFolders(db)).toEqual([]);
+		add('мысль');
+		const words = mem.find((f) => f.kind === 'words')!;
+		createItem(db, { clientId: 'mem-aaaa-1', text: plainToDoc('штука для консервов'), createdAt: at(), folderId: words.id, lang: 'he', situation: 'talk' });
+		expect(listInbox(db).open.map((i) => i.space)).toEqual(['inbox']);
+		const m = listInbox(db, new Date(), 'memory');
+		expect(m.open[0]).toMatchObject({ space: 'memory', folderId: words.id, lang: 'he', situation: 'talk' });
+		expect(openCount(db)).toBe(1);
+		// a Shortcut names the kind of the folder, not its id
+		const q = createItem(db, { clientId: 'mem-aaaa-2', text: plainToDoc('Почему откладываю?'), createdAt: at(), space: 'memory', kind: 'question' });
+		expect(q.folderId).toBe(mem.find((f) => f.kind === 'question')!.id);
+	});
+
+	it('a word written makes it found and it stays in the list for good; emptied — back to «найти»', () => {
+		const { db } = setup();
+		const words = listFolders(db, 'memory').find((f) => f.kind === 'words')!;
+		const w = createItem(db, { clientId: 'mem-bbbb-1', text: plainToDoc('открывашка'), createdAt: at(), folderId: words.id, lang: 'he' });
+		setWord(db, w.id!, { he: 'פותחן', phrase: 'Подай פותחן' });
+		let m = listInbox(db, new Date('2099-01-01'), 'memory');
+		expect(m.open).toEqual([]);
+		expect(m.history[0]).toMatchObject({ status: 'done', he: 'פותחן', phrase: 'Подай פותחן' });
+		// done records of «Память» stay editable
+		editItem(db, w.id!, plainToDoc('консервный нож'));
+		setWord(db, w.id!, { he: '' });
+		m = listInbox(db, new Date(), 'memory');
+		expect(m.open[0]).toMatchObject({ status: 'open', he: null });
+		expect(() => setWord(db, w.id!, { en: 'x'.repeat(81) })).toThrow();
+	});
+
+	it('moves between the spaces with the whole text: open again there; the «Давление» mark stays behind', () => {
+		const { db, add } = setup();
+		const teach = listFolders(db, 'memory').find((f) => f.kind === 'teaching')!;
+		const a = add('Сначала выслушать');
+		setShowOn(db, a.id!, 'pressure');
+		moveItems(db, [a.id], teach.id);
+		expect(listInbox(db).open).toEqual([]);
+		const m = listInbox(db, new Date(), 'memory');
+		expect(m.open[0]).toMatchObject({ id: a.id, folderId: teach.id, showOn: null, text: plainToDoc('Сначала выслушать') });
+		closeItem(db, a.id!, 'done');
+		const box = createFolder(db, { name: 'Идеи' });
+		moveItems(db, [a.id], box.id);
+		expect(listInbox(db).open[0]).toMatchObject({ id: a.id, status: 'open', folderId: box.id, space: 'inbox' });
+		// out of any folder, into a named space
+		moveItems(db, [a.id], null, 'memory');
+		expect(listInbox(db, new Date(), 'memory').open.find((i) => i.id === a.id)).toMatchObject({ folderId: null });
+		expect(() => setWord(db, add('мысль').id!, { he: 'x' })).toThrow();
+	});
+});
+
+describe('the old «Память» moves into the new space at start (29.12.2026)', () => {
+	it('records keep their fields; found stays done; kinds go into their folders; the old table is emptied', async () => {
+		const { openDb: open } = await import('./db.js');
+		const { memoryWords } = await import('./schema.js');
+		const { moveMemoryWords } = await import('./memoryMove.js');
+		const { db } = open(':memory:');
+		// a fresh database already has the four folders; old rows written after it still move
+		db.insert(memoryWords).values({ date: '2026-12-20', text: 'штука\nдля консервов', lang: 'he', situation: 'talk', he: 'פותחן', foundAt: '2026-12-21T10:00:00.000Z', kind: 'word' }).run();
+		db.insert(memoryWords).values({ date: '2026-12-22', text: JSON.stringify(plainToDoc('Сначала выслушать')), lang: 'ru', kind: 'teaching' }).run();
+		moveMemoryWords(db);
+		moveMemoryWords(db);
+		const m = listInbox(db, new Date('2026-12-29'), 'memory');
+		const folders = listFolders(db, 'memory');
+		const kindOf = (id: number | null | undefined) => folders.find((f) => f.id === id)?.kind;
+		expect(m.history).toHaveLength(1);
+		expect(m.history[0]).toMatchObject({ status: 'done', closedAt: '2026-12-21T10:00:00.000Z', he: 'פותחן', lang: 'he', situation: 'talk' });
+		expect(kindOf(m.history[0].folderId)).toBe('words');
+		expect(m.history[0].text.content).toHaveLength(2);
+		expect(m.open).toHaveLength(1);
+		expect(kindOf(m.open[0].folderId)).toBe('teaching');
+		expect(m.open[0].text).toEqual(plainToDoc('Сначала выслушать'));
+		expect(db.select().from(memoryWords).all()).toEqual([]);
+		expect(folders).toHaveLength(4);
 	});
 });

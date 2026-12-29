@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, ne } from 'drizzle-orm';
 import { addDays, isDateStr, weekStart, type DateStr } from '../dates.js';
-import { appendTask, docToPlain, splitDoc, SHOW_PLACES, type InboxItemView, type ShowPlace } from '../inbox.js';
+import { appendTask, docToPlain, hasWord, isSpace, splitDoc, SHOW_PLACES, type InboxItemView, type ShowPlace, type Space, type WordFields } from '../inbox.js';
+import { isLang, isSituation } from '../memory.js';
 import { setting } from './appSettings.js';
 import { isNoteDoc, isEmptyNote, NOTE_MAX, sanitizeLinks, type NoteDoc } from '../note.js';
 import type { Db } from './db.js';
@@ -29,8 +30,31 @@ const view = (r: Row): InboxItemView => ({
 	closedAt: r.closedAt,
 	target: r.target,
 	folderId: r.folderId,
-	showOn: r.showOn as ShowPlace | null
+	showOn: r.showOn as ShowPlace | null,
+	space: r.space === 'memory' ? 'memory' : 'inbox',
+	...(r.space === 'memory'
+		? { lang: isLang(r.lang) ? r.lang : null, situation: isSituation(r.situation) ? r.situation : null, he: r.he, en: r.en, ru: r.ru, phrase: r.phrase }
+		: {})
 });
+
+const spaceIn = (v: unknown): Space => (isSpace(v) ? v : 'inbox');
+
+/** the word's fields as sent: the language and the place from their lists, the words and the phrase as text */
+function wordFields(b: Record<string, unknown>): Partial<Row> {
+	const out: Partial<Row> = {};
+	const txt = (v: unknown, max: number, what: string) => {
+		if (v === null || v === undefined) return null;
+		if (typeof v !== 'string') throw new InputError(`${what}: нужен текст`);
+		const t = v.trim();
+		if (t.length > max) throw new InputError(`${what}: не длиннее ${max} знаков`);
+		return t || null;
+	};
+	if ('lang' in b) out.lang = isLang(b.lang) ? b.lang : null;
+	if ('situation' in b) out.situation = isSituation(b.situation) ? b.situation : null;
+	for (const k of ['he', 'en', 'ru'] as const) if (k in b) out[k] = txt(b[k], 80, 'Слово');
+	if ('phrase' in b) out.phrase = txt(b.phrase, 500, 'Фраза');
+	return out;
+}
 
 function checkText(text: unknown): NoteDoc {
 	if (!isNoteDoc(text)) throw new InputError('Запись в неверном формате');
@@ -48,15 +72,31 @@ const iso = (s: unknown, what: string) => {
 /** Idempotent by clientId: the offline queue may send the same write twice. */
 export function createItem(
 	db: Db,
-	b: { clientId: unknown; text: unknown; createdAt: unknown; folderId?: unknown; showOn?: unknown }
+	b: { clientId: unknown; text: unknown; createdAt: unknown; folderId?: unknown; showOn?: unknown; space?: unknown; kind?: unknown } & Record<string, unknown>
 ): InboxItemView {
 	if (typeof b.clientId !== 'string' || !/^[\w-]{8,64}$/.test(b.clientId)) throw new InputError('Неверный clientId');
 	const doc = checkText(b.text);
 	const at = iso(b.createdAt, 'создания');
 	const showOn = place(b.showOn);
+	// the space is the folder's; without a folder — as sent («Память» by a Shortcut may name the folder's kind)
+	const f = folderRow(db, b.folderId);
+	const space = f ? spaceIn(f.space) : spaceIn(b.space);
+	const kindFolder =
+		!f && space === 'memory' && typeof b.kind === 'string'
+			? db.select({ id: inboxFolders.id }).from(inboxFolders).where(and(eq(inboxFolders.space, 'memory'), eq(inboxFolders.kind, b.kind))).get()
+			: undefined;
 	db.insert(inboxItems)
 		// written into a folder that was deleted meanwhile (an offline write) — it lies without one
-		.values({ clientId: b.clientId, text: JSON.stringify(doc), createdAt: at, updatedAt: at, folderId: folderOrNull(db, b.folderId), showOn })
+		.values({
+			clientId: b.clientId,
+			text: JSON.stringify(doc),
+			createdAt: at,
+			updatedAt: at,
+			folderId: f?.id ?? kindFolder?.id ?? null,
+			showOn,
+			space,
+			...(space === 'memory' ? wordFields(b) : {})
+		})
 		.onConflictDoNothing()
 		.run();
 	return view(db.select().from(inboxItems).where(eq(inboxItems.clientId, b.clientId)).get()!);
@@ -79,13 +119,22 @@ export function setShowOn(db: Db, id: number, v: unknown) {
 
 // ── folders (30.11.2026) ───────────────────────────────────────────────────
 
-function folderOrNull(db: Db, v: unknown): number | null {
+function folderRow(db: Db, v: unknown) {
 	if (!Number.isInteger(v)) return null;
-	return db.select({ id: inboxFolders.id }).from(inboxFolders).where(eq(inboxFolders.id, v as number)).get()?.id ?? null;
+	return db.select({ id: inboxFolders.id, space: inboxFolders.space }).from(inboxFolders).where(eq(inboxFolders.id, v as number)).get() ?? null;
+}
+function folderOrNull(db: Db, v: unknown): number | null {
+	return folderRow(db, v)?.id ?? null;
 }
 
-export function listFolders(db: Db): InboxFolderView[] {
-	return db.select().from(inboxFolders).orderBy(asc(inboxFolders.name), asc(inboxFolders.id)).all();
+export function listFolders(db: Db, space: Space = 'inbox'): InboxFolderView[] {
+	return db
+		.select()
+		.from(inboxFolders)
+		.where(eq(inboxFolders.space, space))
+		.orderBy(asc(inboxFolders.name), asc(inboxFolders.id))
+		.all()
+		.map((f) => ({ ...f, space: spaceIn(f.space) }));
 }
 
 /** What may be set on a folder: a name; a picture as a goal's (Spec 013 A); a palette colour */
@@ -113,12 +162,15 @@ function folderFields(b: Record<string, unknown>, creating: boolean) {
 		if (typeof b.color !== 'string' || !(b.color in palette)) throw new InputError('Такого цвета нет в палитре');
 		out.color = b.color;
 	}
+	// «Память»: a folder of words has the word's fields; the other kinds only say what it was made for
+	if (b.kind !== undefined) out.kind = b.kind === 'words' ? 'words' : null;
 	return out;
 }
 
 export function createFolder(db: Db, b: Record<string, unknown>): InboxFolderView {
 	const at = new Date().toISOString();
-	return db.insert(inboxFolders).values({ name: '', ...folderFields(b, true), createdAt: at, updatedAt: at }).returning().get();
+	const f = db.insert(inboxFolders).values({ name: '', ...folderFields(b, true), space: spaceIn(b.space), createdAt: at, updatedAt: at }).returning().get();
+	return { ...f, space: spaceIn(f.space) };
 }
 
 export function updateFolder(db: Db, id: number, b: Record<string, unknown>) {
@@ -135,33 +187,64 @@ export function deleteFolder(db: Db, id: number) {
 	});
 }
 
-/** Items into a folder, or out of any (null). Moving is not a change of the thought: `updatedAt` stays. */
-export function moveItems(db: Db, ids: unknown, folderId: unknown): number {
+/**
+ * Items into a folder, or out of any (null). Moving is not a change of the thought: `updatedAt` stays. A folder of
+ * the other space carries them there (29.12.2026: «перенести из входящих в слова и обратно»); out of any folder —
+ * into `space` if one is named, else where they are.
+ */
+export function moveItems(db: Db, ids: unknown, folderId: unknown, space?: unknown): number {
 	const list = Array.isArray(ids) ? [...new Set(ids.filter((x) => Number.isInteger(x)))] as number[] : [];
 	if (!list.length) return 0;
-	let target: number | null = null;
+	const set: Partial<Row> = { folderId: null };
 	if (folderId !== null && folderId !== undefined) {
-		target = folderOrNull(db, folderId);
-		if (target === null) throw new InputError('Папка не найдена');
-	}
-	return db.update(inboxItems).set({ folderId: target }).where(inArray(inboxItems.id, list)).run().changes;
+		const f = folderRow(db, folderId);
+		if (!f) throw new InputError('Папка не найдена');
+		set.folderId = f.id;
+		set.space = spaceIn(f.space);
+	} else if (isSpace(space)) set.space = space;
+	// a record that changes its space is a record to work on there: open again; a thought keeps its «Давление» mark only in «Входящие»
+	return db.transaction((tx) => {
+		let n = 0;
+		for (const id of list) {
+			const r = tx.select().from(inboxItems).where(eq(inboxItems.id, id)).get();
+			if (!r) continue;
+			const across = set.space !== undefined && set.space !== r.space;
+			const extra: Partial<Row> = across ? { status: 'open', closedAt: null, target: null, ...(set.space === 'memory' ? { showOn: null } : {}) } : {};
+			n += tx.update(inboxItems).set({ ...set, ...extra }).where(eq(inboxItems.id, id)).run().changes;
+		}
+		return n;
+	});
 }
 
-/** Open items, newest first; and closed or sorted ones of the last 30 days for «История». */
-export function listInbox(db: Db, now = new Date()) {
-	const open = db.select().from(inboxItems).where(eq(inboxItems.status, 'open')).orderBy(desc(inboxItems.createdAt)).all();
+/**
+ * Open items, newest first; and closed or sorted ones of the last 30 days for «История». In «Память» what is done
+ * (a word found, a teaching learnt) is what was gathered: it stays in the list for good.
+ */
+export function listInbox(db: Db, now = new Date(), space: Space = 'inbox') {
+	const open = db
+		.select()
+		.from(inboxItems)
+		.where(and(eq(inboxItems.space, space), eq(inboxItems.status, 'open')))
+		.orderBy(desc(inboxItems.createdAt))
+		.all();
 	const since = new Date(now.getTime() - setting(db, 'inbox.history_days') * 86_400_000).toISOString();
 	const history = db
 		.select()
 		.from(inboxItems)
-		.where(and(ne(inboxItems.status, 'open'), gte(inboxItems.closedAt, since)))
+		.where(and(eq(inboxItems.space, space), ne(inboxItems.status, 'open')))
 		.orderBy(desc(inboxItems.closedAt))
-		.all();
-	return { open: open.map(view), history: history.map(view), folders: listFolders(db) };
+		.all()
+		.filter((r) => (space === 'memory' && r.status === 'done') || (r.closedAt ?? '') >= since);
+	return { open: open.map(view), history: history.map(view), folders: listFolders(db, space) };
 }
 
+/** the tab's counter: thoughts waiting in «Входящие» */
 export function openCount(db: Db): number {
-	return db.select({ id: inboxItems.id }).from(inboxItems).where(eq(inboxItems.status, 'open')).all().length;
+	return db
+		.select({ id: inboxItems.id })
+		.from(inboxItems)
+		.where(and(eq(inboxItems.space, 'inbox'), eq(inboxItems.status, 'open')))
+		.all().length;
 }
 
 function item(db: Db, id: number, open = true): Row {
@@ -173,7 +256,9 @@ function item(db: Db, id: number, open = true): Row {
 
 /** The text may be corrected before sorting. */
 export function editItem(db: Db, id: number, text: unknown) {
-	item(db, id);
+	// a record of «Память» stays editable when done: it is what is being remembered
+	const r = item(db, id, false);
+	if (r.space !== 'memory' && r.status !== 'open') throw new InputError('Запись уже разобрана');
 	const doc = checkText(text);
 	db.update(inboxItems).set({ text: JSON.stringify(doc), updatedAt: new Date().toISOString() }).where(eq(inboxItems.id, id)).run();
 }
@@ -186,6 +271,21 @@ function close(db: Db, id: number, status: 'done' | 'processed' | 'deleted', tar
 export function closeItem(db: Db, id: number, status: 'done' | 'deleted') {
 	item(db, id);
 	close(db, id, status, null);
+}
+
+/**
+ * «Память»: the word's fields. A word written where there was none makes the record found (done); all of them
+ * emptied — back to «найти». Not a change of the text: `updatedAt` stays.
+ */
+export function setWord(db: Db, id: number, b: Record<string, unknown>) {
+	const r = item(db, id, false);
+	if (r.space !== 'memory') throw new InputError('Слово — только у записей «Памяти»');
+	const set = wordFields(b);
+	const had = hasWord(r as WordFields);
+	const has = hasWord({ ...r, ...set } as WordFields);
+	if (!had && has && r.status === 'open') Object.assign(set, { status: 'done', closedAt: new Date().toISOString(), target: null });
+	if (had && !has && r.status === 'done') Object.assign(set, { status: 'open', closedAt: null });
+	if (Object.keys(set).length) db.update(inboxItems).set(set).where(eq(inboxItems.id, id)).run();
 }
 
 /** From «История» back to the open list. What it was sorted into stays where it went. */

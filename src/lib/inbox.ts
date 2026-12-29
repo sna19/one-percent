@@ -8,7 +8,24 @@ export type InboxStatus = 'open' | 'done' | 'processed' | 'deleted';
 export const SHOW_PLACES = ['pressure'] as const;
 export type ShowPlace = (typeof SHOW_PLACES)[number];
 
-export interface InboxItemView {
+/**
+ * 29.12.2026 (owner): «входящие и память очень похожи» — one engine, two spaces: «Входящие» (thoughts to sort) and
+ * «Память» (what to remember and practise: lost words, teachings, questions, behaviour). A record and a folder are in
+ * one of them; a record moves between them with its whole text.
+ */
+export type Space = 'inbox' | 'memory';
+export const isSpace = (v: unknown): v is Space => v === 'inbox' || v === 'memory';
+/** the word's fields of a record in «Память» */
+export interface WordFields {
+	lang?: 'he' | 'en' | 'ru' | null;
+	situation?: 'meeting' | 'talk' | 'reading' | 'writing' | null;
+	he?: string | null;
+	en?: string | null;
+	ru?: string | null;
+	phrase?: string | null;
+}
+
+export interface InboxItemView extends WordFields {
 	id: number | null;
 	/** made on the device; the server keeps it, so a replayed offline write is not duplicated */
 	clientId: string;
@@ -24,7 +41,17 @@ export interface InboxItemView {
 	showOn?: ShowPlace | null;
 	/** only on the device: written offline, not on the server yet */
 	pending?: boolean;
+	/** absent — «Входящие» */
+	space?: Space;
 }
+
+/** a found word: in the language it did not come in first, then the others */
+export function wordOf(i: WordFields): string | null {
+	const order = (['he', 'en', 'ru'] as const).slice().sort((a, b) => Number(b === i.lang) - Number(a === i.lang));
+	for (const k of order) if (i[k]?.trim()) return i[k]!.trim();
+	return null;
+}
+export const hasWord = (i: WordFields) => !!(i.he?.trim() || i.en?.trim() || i.ru?.trim());
 
 export interface InboxFolderView {
 	id: number;
@@ -34,6 +61,9 @@ export interface InboxFolderView {
 	color: string;
 	createdAt: string;
 	updatedAt: string;
+	space?: Space;
+	/** «Память»: words — its records have the word's fields; teaching, question, behavior — what it was made for */
+	kind?: string | null;
 }
 
 export type InboxSort = 'created' | 'updated' | 'name';

@@ -1,7 +1,7 @@
 import { createStore, get, set, del, entries as idbEntries } from 'idb-keyval';
 import type { WeekData } from './types.js';
 import type { NoteDoc } from './note.js';
-import type { InboxItemView, ShowPlace } from './inbox.js';
+import type { InboxItemView, ShowPlace, Space, WordFields } from './inbox.js';
 
 /**
  * Offline layer. Weeks are cached as last seen; marks go to a queue keyed by practice+date,
@@ -44,6 +44,11 @@ export interface InboxWrite {
 	folderId?: number | null;
 	/** written on «Давление» — shown there as well (19.12.2026) */
 	showOn?: ShowPlace | null;
+	/** 29.12.2026: written in «Память»; absent — «Входящие» */
+	space?: Space;
+	/** «Память»: the language and the place of a lost word */
+	lang?: WordFields['lang'];
+	situation?: WordFields['situation'];
 }
 export const enqueueInbox = (w: InboxWrite) => set(w.clientId, w, inboxQueue);
 export const dropInbox = (clientId: string) => del(clientId, inboxQueue).catch(() => {});
