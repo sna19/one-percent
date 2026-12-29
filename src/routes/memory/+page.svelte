@@ -254,9 +254,15 @@
 	p {
 		margin: 0 0 8px;
 	}
+	/* a grid column never wider than the card: the editor's toolbar scrolls inside it instead of pushing it */
 	.form {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 10px;
+	}
+	.editor {
+		min-width: 0;
+		--field-bg: var(--surface);
 	}
 	.primary {
 		min-height: 48px;

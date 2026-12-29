@@ -104,6 +104,7 @@
 <style>
 	.ws {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 12px;
 		padding: 4px 0 8px;
 	}
