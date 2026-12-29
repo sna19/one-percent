@@ -2,6 +2,7 @@
 	import GoalImage from '../GoalImage.svelte';
 	import { colorOf } from '../palette.js';
 	import { firstLineOf, wordOf, type InboxFolderView, type InboxItemView } from '../inbox.js';
+	import NoteView from '../NoteView.svelte';
 
 	/**
 	 * 29.12.2026 (owner): «увидеть все слова визуально как wordmap… в едином живом дизайне — и сразу по всем словам
@@ -9,6 +10,8 @@
 	 * itself, another record by its first line. What still waits is large and bright (owner chose «ждущее крупнее»),
 	 * a fresh one the largest; what was learnt is small and quiet. The colour is the folder's; the chips above leave one
 	 * folder. A tap opens the record. The order is mixed but stable — the same place for a word every time.
+	 * Owner, the same day: «покажем текст полным и отформатированным, иначе большой текст становится нечитаемым» — a
+	 * word stays a pill; any other record is a card with its whole text, formatted.
 	 */
 	interface Props {
 		items: InboxItemView[];
@@ -22,15 +25,8 @@
 	const folderOf = (i: InboxItemView) => folders.find((f) => f.id === i.folderId) ?? null;
 	const inOnly = (i: InboxItemView) => only === null || (only === 'none' ? !folderOf(i) : i.folderId === only);
 
-	/** a short label: the word, or the first line cut at a word near 28 letters — a map, not a list */
-	function label(i: InboxItemView): string {
-		const w = wordOf(i);
-		if (w) return w;
-		const t = firstLineOf(i);
-		if (t.length <= 28) return t;
-		const cut = t.slice(0, 28);
-		return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 16)).trim()}…`;
-	}
+	/** the name read out and shown on hover: the word, or the record's first line */
+	const label = (i: InboxItemView) => wordOf(i) || firstLineOf(i);
 	/** a stable mix: the same record keeps its place */
 	function hash(s: string) {
 		let h = 2166136261;
@@ -45,7 +41,7 @@
 				const f = folderOf(i);
 				const waiting = i.status === 'open';
 				const fresh = waiting && now.getTime() - new Date(i.createdAt).getTime() < FRESH_DAYS * 86_400_000;
-				return { i, f, text: label(i), tier: !waiting ? 'learnt' : fresh ? 'fresh' : 'waiting', color: colorOf(f?.color ?? 'slate'), key: hash(i.clientId) };
+				return { i, f, text: label(i), word: !!wordOf(i), tier: !waiting ? 'learnt' : fresh ? 'fresh' : 'waiting', color: colorOf(f?.color ?? 'slate'), key: hash(i.clientId) };
 			})
 			.sort((a, b) => a.key - b.key)
 	);
@@ -74,11 +70,13 @@
 		{#each cells as c, n (c.i.clientId)}
 			<button
 				class="w {c.tier}"
+				class:card={!c.word}
 				dir="auto"
 				style="--c-light:{c.color.light};--c-dark:{c.color.dark};--d:{Math.min(n, 40) * 18}ms"
 				title={c.f ? `${c.f.name}: ${c.text}` : c.text}
 				aria-label="{c.text}{c.tier === 'learnt' ? ', усвоено' : ', ждёт'}{c.f ? `, ${c.f.name}` : ''}"
-				onclick={() => onOpen(c.i)}>{c.text}</button
+				onclick={() => onOpen(c.i)}
+				>{#if c.word}{c.text}{:else}<NoteView doc={c.i.text} preview links={false} />{/if}</button
 			>
 		{/each}
 	</div>
@@ -168,6 +166,32 @@
 		color: var(--muted);
 		background: none;
 		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent);
+	}
+	/* a record that is not a word: a card with the whole text, formatted — the tier still sets its size and tint */
+	.card {
+		text-align: start;
+		font-weight: 400;
+		line-height: 1.45;
+	}
+	.card.fresh,
+	.card.waiting {
+		padding: 10px 14px;
+	}
+	.card.learnt {
+		padding: 8px 12px;
+	}
+	.card :global(.note-view) {
+		font-size: inherit;
+		line-height: inherit;
+	}
+	.card.fresh {
+		font-size: 17px;
+	}
+	.card.waiting {
+		font-size: 15px;
+	}
+	.card :global(.note-view p + p) {
+		margin-top: 4px;
 	}
 	@media (prefers-color-scheme: dark) {
 		.w {

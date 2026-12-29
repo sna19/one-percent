@@ -23,6 +23,7 @@
 	import ItemSheet from './ItemSheet.svelte';
 	import RichEditor from '../RichEditor.svelte';
 	import NoteInline from '../NoteInline.svelte';
+	import NoteView from '../NoteView.svelte';
 	import { firstTextBlock } from '../note.js';
 	import { inbox, memory, type Inbox } from './state.svelte.js';
 	import Cloud from '@lucide/svelte/icons/cloud';
@@ -357,7 +358,12 @@
 			onpointercancel={() => (swipe = null)}
 			onclick={() => tap(i)}
 		>
-			<span class="t">{#if mem && wordOf(i)}<b class="word">{wordOf(i)}</b>{' · '}{/if}{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
+			{#if mem}
+				<!-- «Память» is read again, not sorted: the whole record, formatted (owner 29.12.2026) -->
+				<span class="t full">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{/if}<NoteView doc={i.text} preview links={false} /></span>
+			{:else}
+				<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
+			{/if}
 			<span class="meta">
 				{#if mem && i.lang}{LANG_LABEL[i.lang]}{' · '}{/if}
 				{#if i.showOn === 'pressure'}<span class="pin" title="Показывается в «Давлении»" aria-label="Показывается в «Давлении»"><HeartPulse size={12} /></span>{/if}
@@ -548,11 +554,10 @@
 	{#if showHistory}
 		<ul class="items history">
 			{#each gathered as i (i.clientId)}
-				{@const b = firstTextBlock(i.text)}
 				{@const f = !cur ? folderOf(i) : null}
 				<li>
 					<button class="item done-row" onclick={() => (openItem = i)}>
-						<span class="t">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{' · '}{/if}{#if b}<NoteInline nodes={b.content} links={false} />{/if}</span>
+						<span class="t full">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{/if}<NoteView doc={i.text} preview links={false} /></span>
 						<span class="meta">{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}{when(i.closedAt ?? i.createdAt)}</span>
 					</button>
 				</li>
@@ -677,6 +682,24 @@
 	}
 	.done-row .t {
 		color: var(--muted);
+	}
+	/* «Память»: the whole record as written — paragraphs, lists, headings, marks */
+	.t.full {
+		display: block;
+		white-space: normal;
+		text-align: start;
+	}
+	.t.full .word {
+		display: block;
+		margin-bottom: 2px;
+		unicode-bidi: plaintext;
+	}
+	.t.full :global(.note-view) {
+		font-size: 16px;
+		line-height: 1.45;
+	}
+	.t.full :global(.note-view p + p) {
+		margin-top: 4px;
 	}
 	.write {
 		display: flex;

@@ -14,8 +14,10 @@
 		readonly?: boolean;
 		/** task 13: a look at the note on a collapsed card — nothing to tap but links; taps go to the card */
 		preview?: boolean;
+		/** false — links as plain text, for a look inside a button (a «Память» row or cloud card) */
+		links?: boolean;
 	}
-	let { doc, onToggle, onOpen, readonly = false, preview = false }: Props = $props();
+	let { doc, onToggle, onOpen, readonly = false, preview = false, links = true }: Props = $props();
 
 	// document-order index of each checklist item, for onToggle
 	const taskIndex = $derived.by(() => {
@@ -48,9 +50,9 @@
 
 {#snippet block(n: NoteNode)}
 	{#if n.type === 'paragraph'}
-		<p><NoteInline nodes={n.content} /></p>
+		<p><NoteInline nodes={n.content} {links} breaks /></p>
 	{:else if n.type === 'heading'}
-		<h3><NoteInline nodes={n.content} /></h3>
+		<h3><NoteInline nodes={n.content} {links} breaks /></h3>
 	{:else if n.type === 'orderedList'}
 		<ol start={Number(n.attrs?.start) || 1}>
 			{#each n.content ?? [] as li, i (i)}
