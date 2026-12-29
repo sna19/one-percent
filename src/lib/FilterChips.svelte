@@ -13,12 +13,14 @@
 		label: string;
 		/** a picture before an option's name (a folder's image) */
 		icon?: Snippet<[K]>;
+		/** the first chip's name (two rows of chips must not both say «Все») */
+		all?: string;
 	}
-	let { options, value = $bindable(null), total, label, icon }: Props = $props();
+	let { options, value = $bindable(null), total, label, icon, all = 'Все' }: Props = $props();
 </script>
 
 <div class="chips" role="radiogroup" aria-label={label}>
-	<button role="radio" aria-checked={value === null} class:on={value === null} onclick={() => (value = null)}>Все · {total}</button>
+	<button role="radio" aria-checked={value === null} class:on={value === null} onclick={() => (value = null)}>{all} · {total}</button>
 	{#each options as o (o.key)}
 		<button role="radio" aria-checked={value === o.key} class:on={value === o.key} onclick={() => (value = value === o.key ? null : o.key)}>
 			{#if icon}{@render icon(o.key)}{/if}{o.label} · {o.n}

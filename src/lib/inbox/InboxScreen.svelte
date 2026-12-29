@@ -149,13 +149,17 @@
 		if (writing && draftEmpty && compose && !compose.contains(e.target as Node)) writing = false;
 	}
 	/** a folder of words, reading: the chips of the languages its words are in — the filter always in sight */
-	let langOnly = $state<Lang | null>(null);
-	const hereAll = $derived(wordsHere && cur && cur !== 'none' ? [...box.open, ...box.history].filter((i) => i.folderId === cur.id) : []);
-	const langChips = $derived(LANGS.map((l) => ({ key: l.key, label: l.label, n: hereAll.filter((i) => i.lang === l.key).length })).filter((o) => o.n));
-	const fits = (i: InboxItemView) => !wordsHere || !langOnly || i.lang === langOnly;
+	// shown whenever the folder has words — in the list and in the cloud (owner 29.12.2026: «почему всё ещё не вижу?»)
+	let langOnly = $state<Lang | 'none' | null>(null);
+	const hereAll = $derived(wordsHere && cur && cur !== 'none' ? [...box.open, ...box.history.filter((i) => i.status === 'done')].filter((i) => i.folderId === cur.id) : []);
+	const langChips = $derived([
+		...LANGS.map((l) => ({ key: l.key as Lang | 'none', label: l.label, n: hereAll.filter((i) => i.lang === l.key).length })),
+		{ key: 'none' as const, label: 'Без языка', n: hereAll.filter((i) => !i.lang).length }
+	].filter((o) => o.n));
+	const fits = (i: InboxItemView) => !wordsHere || !langOnly || (langOnly === 'none' ? !i.lang : i.lang === langOnly);
 	// a language chosen to read is the language of the next word too
 	$effect(() => {
-		if (langOnly) lang = langOnly;
+		if (langOnly && langOnly !== 'none') lang = langOnly;
 	});
 	// another folder starts with all its words
 	$effect(() => {
@@ -471,8 +475,8 @@
 			<button class="tool" aria-label="Папка: название, образ, удалить" onclick={() => edit(cur)}><Ellipsis size={18} /></button>
 		{/if}
 	</div>
-	{#if wordsHere && (langChips.length > 1 || langOnly)}
-		<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" />
+	{#if wordsHere && hereAll.length}
+		<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" all="Все языки" />
 	{/if}
 	{#if shown.length}
 		{@render rows(shown, false)}
@@ -574,7 +578,11 @@
 		{#if !folded.none && loose.length}<div class="bbody">{@render rows(loose, false)}</div>{/if}
 	</section>
 {:else if view === 'cloud'}
-	<MemoryCloud items={[...box.open, ...box.history.filter((i) => i.status === 'done')]} folders={box.folders} {now} onOpen={(i) => (openItem = i)} bind:only={box.current} />
+	<MemoryCloud items={[...box.open, ...box.history.filter((i) => i.status === 'done')]} folders={box.folders} {now} onOpen={(i) => (openItem = i)} bind:only={box.current} keep={fits}>
+		{#if wordsHere && hereAll.length}
+			<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" all="Все языки" />
+		{/if}
+	</MemoryCloud>
 {:else if box.open.length}
 	{@render rows(shown, true)}
 {:else}

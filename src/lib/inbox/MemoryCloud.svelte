@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import GoalImage from '../GoalImage.svelte';
 	import { colorOf } from '../palette.js';
 	import { firstLineOf, wordOf, type InboxFolderView, type InboxItemView } from '../inbox.js';
@@ -22,8 +23,12 @@
 		onOpen: (i: InboxItemView) => void;
 		/** the screen's open folder: a chip opens it, so what is written next goes there (owner 29.12.2026) */
 		only?: number | 'none' | null;
+		/** a filter of the screen's (the language of words): what fails it is not drawn, the counts stay */
+		keep?: (i: InboxItemView) => boolean;
+		/** under the folder chips: the screen's own chips (the languages of a folder of words) */
+		children?: Snippet;
 	}
-	let { items, folders, now, onOpen, only = $bindable(null) }: Props = $props();
+	let { items, folders, now, onOpen, only = $bindable(null), keep = () => true, children }: Props = $props();
 
 	const folderOf = (i: InboxItemView) => folders.find((f) => f.id === i.folderId) ?? null;
 	const inOnly = (i: InboxItemView) => only === null || (only === 'none' ? !folderOf(i) : i.folderId === only);
@@ -39,7 +44,7 @@
 	const FRESH_DAYS = 14;
 	const cells = $derived(
 		items
-			.filter(inOnly)
+			.filter((i) => inOnly(i) && keep(i))
 			.map((i) => {
 				const f = folderOf(i);
 				const waiting = i.status === 'open';
@@ -69,6 +74,7 @@
 			{#if f}<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={16} soft />{/if}
 		{/snippet}
 	</FilterChips>
+	{@render children?.()}
 	<div class="cloud" role="group" aria-label="Все записи Памяти">
 		{#each cells as c, n (c.i.clientId)}
 			<button
