@@ -30,7 +30,7 @@
 
 	const folderOf = (i: InboxItemView) => folders.find((f) => f.id === i.folderId) ?? null;
 	const chips = $derived([
-		...folders.map((f) => ({ key: f.id as number | 'none', label: f.name, n: all.filter((i) => i.folderId === f.id).length })).filter((o) => o.n),
+		...folders.map((f) => ({ key: f.id as number | 'none', label: f.name, color: f.color, n: all.filter((i) => i.folderId === f.id).length })).filter((o) => o.n),
 		...(all.some((i) => !folderOf(i)) ? [{ key: 'none' as const, label: 'Без папки', n: all.filter((i) => !folderOf(i)).length }] : [])
 	]);
 

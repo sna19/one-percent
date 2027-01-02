@@ -64,7 +64,7 @@
 
 {#if items.length}
 	<FilterChips
-		options={[...counts.map(({ f, n }) => ({ key: f.id as number | 'none', label: f.name, n })), ...(looseN ? [{ key: 'none' as const, label: 'Без папки', n: looseN }] : [])]}
+		options={[...counts.map(({ f, n }) => ({ key: f.id as number | 'none', label: f.name, color: f.color, n })), ...(looseN ? [{ key: 'none' as const, label: 'Без папки', n: looseN }] : [])]}
 		bind:value={only}
 		total={items.length}
 		label="Какие папки"
