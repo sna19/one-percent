@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { appendTask, docToPlain, joinDoc, plainToDoc, splitDoc, splitTitle } from './inbox.js';
+import { appendTask, docToPlain, joinDoc, pinnedFirst, plainToDoc, splitDoc, splitTitle } from './inbox.js';
 import { INKS, MARKERS, markerOf, markerValue, isInk } from './noteStyle.js';
 import { palette } from './palette.js';
 import { checklistStats, type NoteDoc } from './note.js';
@@ -67,3 +67,10 @@ describe('an inbox item as a formatted note (30.11.2026)', () => {
 	});
 });
 
+
+describe('pinnedFirst (2.1.2027)', () => {
+	it('puts the pinned on top, the last pinned first, and keeps the rest in order', () => {
+		const list = [{ n: 1 }, { n: 2, pinnedAt: '2027-01-01T10:00:00Z' }, { n: 3 }, { n: 4, pinnedAt: '2027-01-02T10:00:00Z' }, { n: 5, pinnedAt: null }];
+		expect(pinnedFirst(list).map((i) => i.n)).toEqual([4, 2, 1, 3, 5]);
+	});
+});

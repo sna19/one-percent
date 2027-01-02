@@ -39,6 +39,8 @@ export interface InboxItemView extends WordFields {
 	folderId?: number | null;
 	/** also shown at the top of this screen; null or absent — only here */
 	showOn?: ShowPlace | null;
+	/** 2.1.2027: pinned — on top of the feed, under «Закреплённые»; when it was pinned */
+	pinnedAt?: string | null;
 	/** only on the device: written offline, not on the server yet */
 	pending?: boolean;
 	/** absent — «Входящие» */
@@ -199,3 +201,9 @@ export function appendTask(note: NoteDoc | null | undefined, item: NoteDoc): Not
 
 /** Whole days between two ISO times (b later). */
 export const ageDays = (fromIso: string, now: Date) => Math.floor((now.getTime() - Date.parse(fromIso)) / 86_400_000);
+
+/** 2.1.2027: the pinned first (the last pinned on top), then the rest in the order given */
+export function pinnedFirst<T extends { pinnedAt?: string | null }>(items: T[]): T[] {
+	const pinned = items.filter((i) => i.pinnedAt).sort((a, b) => b.pinnedAt!.localeCompare(a.pinnedAt!));
+	return [...pinned, ...items.filter((i) => !i.pinnedAt)];
+}

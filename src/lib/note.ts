@@ -69,6 +69,17 @@ export function firstBlockDoc(doc: NoteDoc | null | undefined): NoteDoc | null {
 	return doc ? (find(doc.content, (b) => ({ type: 'doc', content: [b] })) as NoteDoc | null) : null;
 }
 
+/**
+ * 2.1.2027: what comes after the first non-empty top-level block — a word's meaning after the word. null when
+ * nothing does.
+ */
+export function restAfterFirst(doc: NoteDoc | null | undefined): NoteDoc | null {
+	const nodes = doc?.content ?? [];
+	const i = nodes.findIndex((n) => textOf(n).trim());
+	const rest = i < 0 ? [] : nodes.slice(i + 1);
+	return rest.some((n) => textOf(n).trim() || n.type !== 'paragraph') ? { type: 'doc', content: rest } : null;
+}
+
 export function isEmptyNote(doc: NoteDoc | null | undefined): boolean {
 	return !firstLine(doc);
 }

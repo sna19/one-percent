@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstLine, firstBlockDoc, firstTextBlock, isNoteDoc, safeHref, sanitizeLinks, type NoteDoc } from './note.js';
+import { firstLine, firstBlockDoc, firstTextBlock, isNoteDoc, safeHref, sanitizeLinks, type NoteDoc, restAfterFirst } from './note.js';
 
 const doc = (...content: object[]) => ({ type: 'doc', content }) as NoteDoc;
 const p = (...t: string[]) => ({ type: 'paragraph', content: t.map((text) => ({ type: 'text', text })) });
@@ -163,5 +163,17 @@ describe('#27 noteLinks', async () => {
 			{ text: 'словарь', href: 'https://b.org' }
 		]);
 		expect(noteLinks(null)).toEqual([]);
+	});
+});
+
+describe('restAfterFirst (2.1.2027)', () => {
+	const p = (t: string) => ({ type: 'paragraph', content: t ? [{ type: 'text', text: t }] : [] });
+	it('is what follows the first block with text: the meaning after the word', () => {
+		expect(restAfterFirst({ type: 'doc', content: [p(''), p('слово'), p('смысл'), p('ещё')] })).toEqual({ type: 'doc', content: [p('смысл'), p('ещё')] });
+	});
+	it('is null when only the first block, or empty lines, are there', () => {
+		expect(restAfterFirst({ type: 'doc', content: [p('слово'), p('')] })).toBeNull();
+		expect(restAfterFirst({ type: 'doc', content: [] })).toBeNull();
+		expect(restAfterFirst(null)).toBeNull();
 	});
 });

@@ -149,6 +149,20 @@ export class Inbox {
 		await this.load();
 	}
 
+	/** 2.1.2027 — the paperclip: on top of the feed, or back among the rest. At once on the screen, then on the server. */
+	async setPinned(item: InboxItemView, on: boolean) {
+		if (item.id === null) return (this.error = 'Запись ещё не отправлена: закрепить её можно, когда будет связь');
+		const pinnedAt = on ? new Date().toISOString() : null;
+		this.open = this.open.map((i) => (i.id === item.id ? { ...i, pinnedAt } : i));
+		this.say(on ? 'Закреплено' : 'Откреплено');
+		try {
+			await this.act({ action: 'pin', id: item.id, on });
+		} catch (e) {
+			this.error = (e as Error).message;
+		}
+		await this.load();
+	}
+
 	/** «Сделано» / «Удалить» — also from a swipe. A write still waiting offline can only be removed. */
 	async close(item: InboxItemView, action: 'done' | 'delete') {
 		this.open = this.open.filter((i) => i.clientId !== item.clientId);

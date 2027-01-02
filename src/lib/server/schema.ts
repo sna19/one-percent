@@ -232,6 +232,8 @@ export const inboxItems = sqliteTable('inbox_items', {
 	showOn: text('show_on'),
 	/** 29.12.2026: the space the record is in, as its folder's */
 	space: text('space').notNull().default('inbox'),
+	/** 2.1.2027 — pinned («Закрепить»): on top of the feed, under «Закреплённые»; when, for their order */
+	pinnedAt: text('pinned_at'),
 	/** a lost word («Память»): the language it did not come in, where; found — in three languages, a phrase */
 	lang: text('lang'),
 	situation: text('situation'),

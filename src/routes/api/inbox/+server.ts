@@ -13,6 +13,7 @@ import {
 	listInbox,
 	restoreItem,
 	setShowOn,
+	setPinned,
 	setWord,
 	toDayNote,
 	toNewGoal,
@@ -82,6 +83,9 @@ export async function POST({ request }) {
 				break;
 			case 'showOn':
 				setShowOn(db, int(b.id), b.place ?? null);
+				break;
+			case 'pin':
+				setPinned(db, int(b.id), b.on);
 				break;
 			case 'restore':
 				restoreItem(db, int(b.id));

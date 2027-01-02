@@ -31,6 +31,7 @@ const view = (r: Row): InboxItemView => ({
 	target: r.target,
 	folderId: r.folderId,
 	showOn: r.showOn as ShowPlace | null,
+	pinnedAt: r.pinnedAt ?? null,
 	space: r.space === 'memory' ? 'memory' : 'inbox',
 	...(r.space === 'memory'
 		? { lang: isLang(r.lang) ? r.lang : null, situation: isSituation(r.situation) ? r.situation : null, he: r.he, en: r.en, ru: r.ru, phrase: r.phrase }
@@ -115,6 +116,12 @@ function place(v: unknown): ShowPlace | null {
 export function setShowOn(db: Db, id: number, v: unknown) {
 	item(db, id);
 	db.update(inboxItems).set({ showOn: place(v) }).where(eq(inboxItems.id, id)).run();
+}
+
+/** 2.1.2027 — «Закрепить» / «Открепить» (the paperclip): on top of the feed. Not a change of the record: `updatedAt` stays. */
+export function setPinned(db: Db, id: number, on: unknown) {
+	item(db, id);
+	db.update(inboxItems).set({ pinnedAt: on === true ? new Date().toISOString() : null }).where(eq(inboxItems.id, id)).run();
 }
 
 // ── folders (30.11.2026) ───────────────────────────────────────────────────

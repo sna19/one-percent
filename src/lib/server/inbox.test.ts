@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { openDb } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { goals, planItems, practices } from './schema.js';
-import { createFolder, deleteFolder, moveItems, updateFolder, closeItem, createItem, setWord, listFolders, dayChoices, editItem, listInbox, openCount, restoreItem, setShowOn, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
+import { createFolder, deleteFolder, moveItems, updateFolder, closeItem, createItem, setWord, listFolders, dayChoices, editItem, listInbox, openCount, restoreItem, setPinned, setShowOn, toDayNote, toNewGoal, toNewPractice, toPracticeNote, toStep } from './inbox.js';
 import { goalSteps } from './steps.js';
 import { plainToDoc, sortFolders, sortItems } from '../inbox.js';
 import { applySource } from './plan.js';
@@ -172,6 +172,24 @@ describe('inbox items shown on «Давление» (19.12.2026)', () => {
 		closeItem(db, a.id!, 'done');
 		expect(listInbox(db).open.filter((i) => i.showOn === 'pressure')).toHaveLength(0);
 		expect(() => setShowOn(db, a.id!, null)).toThrow();
+	});
+});
+
+describe('pinned records (2.1.2027)', () => {
+	it('pinned and unpinned; updatedAt stays; the pin comes back with the record', () => {
+		const { db, add } = setup();
+		const a = add('закрепить меня');
+		expect(a.pinnedAt).toBeNull();
+		setPinned(db, a.id!, true);
+		const pinned = listInbox(db).open.find((i) => i.id === a.id)!;
+		expect(pinned.pinnedAt).toBeTruthy();
+		expect(pinned.updatedAt).toBe(a.updatedAt);
+		closeItem(db, a.id!, 'done');
+		expect(() => setPinned(db, a.id!, false)).toThrow();
+		restoreItem(db, a.id!);
+		expect(listInbox(db).open.find((i) => i.id === a.id)!.pinnedAt).toBe(pinned.pinnedAt);
+		setPinned(db, a.id!, false);
+		expect(listInbox(db).open.find((i) => i.id === a.id)!.pinnedAt).toBeNull();
 	});
 });
 

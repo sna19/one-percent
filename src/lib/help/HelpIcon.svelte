@@ -18,6 +18,8 @@
 	import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
 	import Newspaper from '@lucide/svelte/icons/newspaper';
 	import Folders from '@lucide/svelte/icons/folders';
+	import Paperclip from '@lucide/svelte/icons/paperclip';
+	import FolderPen from '@lucide/svelte/icons/folder-pen';
 	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
 	import History from '@lucide/svelte/icons/history';
 	import CircleHelp from '@lucide/svelte/icons/circle-help';
@@ -75,6 +77,8 @@
 		expand: ChevronsUpDown,
 		feed: Newspaper,
 		folders: Folders,
+		paperclip: Paperclip,
+		'folder-pen': FolderPen,
 		history: History,
 		help: CircleHelp,
 		inbox: InboxIcon,

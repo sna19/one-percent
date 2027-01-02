@@ -10,13 +10,10 @@
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
-	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
-	import HeartPulse from '@lucide/svelte/icons/heart-pulse';
 	import GoalImage from '../GoalImage.svelte';
 	import GoalImagePicker from '../GoalImagePicker.svelte';
 	import { palette, paletteKeys } from '../palette.js';
-	import { ageDays, docToPlain, firstLineOf, INBOX_SORTS, sortFolders, sortItems, type InboxFolderView, type InboxItemView, type InboxSort } from '../inbox.js';
-	import { appNum } from '../appSettings.svelte.js';
+	import { firstLineOf, INBOX_SORTS, pinnedFirst, sortFolders, sortItems, type InboxFolderView, type InboxItemView, type InboxSort } from '../inbox.js';
 	import type { PracticeView } from '../types.js';
 	import type { DateStr } from '../dates.js';
 	import ItemSheet from './ItemSheet.svelte';
@@ -25,13 +22,13 @@
 	import NoteView from '../NoteView.svelte';
 	import { firstTextBlock } from '../note.js';
 	import { inbox, memory, type Inbox } from './state.svelte.js';
-	import Cloud from '@lucide/svelte/icons/cloud';
 	import Newspaper from '@lucide/svelte/icons/newspaper';
 	import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
 	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
 	import Feed from './Feed.svelte';
 	import Segmented from '../Segmented.svelte';
-	import MemoryCloud from './MemoryCloud.svelte';
+	import RecordCard from './RecordCard.svelte';
+	import FolderPen from '@lucide/svelte/icons/folder-pen';
 	import FilterChips from '../FilterChips.svelte';
 	import { isLang, LANGS, type Lang } from '../memory.js';
 	import { wordOf } from '../inbox.js';
@@ -78,7 +75,7 @@
 	const now = $derived(new Date(`${today}T23:59:59`));
 
 	// ── folders ─────────────────────────────────────────────────────────────
-	type View = 'feed' | 'tree' | 'folders' | 'map' | 'cloud';
+	type View = 'feed' | 'tree' | 'folders' | 'map';
 	// 2.1.2027 (owner): «Первая опция — список (простой) уже не нужна. По умолчанию давай поставим то, что ты сделал»:
 	// the plain list view is gone, the feed is the first and the default
 	const VIEWS: [View, string, typeof Newspaper][] = [
@@ -86,9 +83,8 @@
 		['feed', 'Лентой: все записи целиком, одна за другой', Newspaper],
 		['tree', 'Деревом', FolderTree],
 		['folders', 'Папками', LayoutGrid],
-		['map', 'Картой: папка тем больше, чем больше в ней записей', LayoutDashboard],
-		// 29.12.2026 (owner): «увидеть все слова визуально… сразу по всем пробежаться, нажать на то что интересно»
-		...(mem ? ([['cloud', 'Облаком: все записи разом, ждущее — крупнее', Cloud]] as [View, string, typeof Newspaper][]) : [])
+		['map', 'Картой: папка тем больше, чем больше в ней записей', LayoutDashboard]
+		// the cloud is gone (owner 2.1.2027: «облако больше не имеет смысла — есть теперь первый, он делает всё»)
 	];
 	let view = $state<View>('feed');
 	let sort = $state<InboxSort>('created');
@@ -174,7 +170,6 @@
 		langOnly = null;
 	});
 	const inCur = (i: InboxItemView) => (cur === 'none' ? !folderOf(i) : cur ? i.folderId === cur.id : true);
-	const shown = $derived((cur === 'none' ? loose : cur ? itemsOf(cur.id) : sortItems(box.open, sort)).filter(fits));
 	/** «Память»: what was gathered here (all of it, for good); «Входящие»: the last days' history */
 	const gathered = $derived(mem ? box.history.filter((i) => i.status === 'done' && inCur(i) && fits(i)) : box.history);
 	const LANG_LABEL = Object.fromEntries(LANGS.map((l) => [l.key, l.label])) as Record<Lang, string>;
@@ -226,8 +221,28 @@
 		tapBranch(
 			k,
 			() => fold(String(k)),
-			() => (box.current = k)
+			() => openFolder(k)
 		);
+	/**
+	 * 2.1.2027 (owner): «третий и четвёртый вид — при выборе группы пусть показывает единый вид (первый), перейдёт туда
+	 * под категорией. За исключением дерева, вид есть только один и единый». A folder chosen on the tiles, the map or
+	 * by two taps in the tree opens in the feed.
+	 */
+	function openFolder(k: number | 'none') {
+		box.current = k;
+		if (view === 'feed') return;
+		view = 'feed';
+		keep(K('view'), view);
+	}
+	/** the folders' chips over the feed and the tree: the folders with records, and the open one */
+	const folderChips = $derived([
+		...folders
+			.map((f) => ({ key: f.id as number | 'none', label: f.name, color: f.color, n: box.open.filter((i) => i.folderId === f.id).length }))
+			.filter((o) => o.n || o.key === box.current),
+		...(loose.length || box.current === 'none' ? [{ key: 'none' as const, label: 'Без папки', n: loose.length }] : [])
+	]);
+	/** the tree of the open folder is its one branch */
+	const treeFolders = $derived(cur === 'none' ? [] : cur ? folders.filter((f) => f.id === cur.id) : folders);
 	/** 2.1.2027 (owner): «в опции дерева добавь „свернуть все“ через иконку» — every branch at once, and back */
 	const allFolded = $derived([...folders.map((f) => String(f.id)), 'none'].every((k) => folded[k]));
 	function foldAll() {
@@ -271,7 +286,6 @@
 	// a mouse drags a row onto a folder; a finger has the swipes and moves it from the row's sheet
 	function dragStart(e: DragEvent, i: InboxItemView) {
 		if (i.id === null) return e.preventDefault();
-		swipe = null;
 		e.dataTransfer?.setData('text/plain', String(i.id));
 		if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
 		const id = i.id;
@@ -352,45 +366,6 @@
 		if (days === 1) return `вчера, ${fmtTime.format(d)}`;
 		return fmtDay.format(d);
 	}
-	/** The first paragraph whole (the rest is seen when the item is opened); a row shows it with its colours and marks */
-	const firstPara = firstLineOf;
-	const more = (i: InboxItemView) => docToPlain(i.text).split('\n').filter((l) => l.trim()).length > 1;
-
-	// swipe: left → «Удалить», right → «Сделано»
-	let swipe = $state<{ key: string; x0: number; y0: number; dx: number; locked: boolean } | null>(null);
-	let swiped = false;
-	function down(e: PointerEvent, i: InboxItemView) {
-		// with a mouse the row is dragged onto a folder; «Сделано» and «Удалить» are in its sheet
-		if (e.pointerType === 'mouse' && mouse) return;
-		swipe = { key: i.clientId, x0: e.clientX, y0: e.clientY, dx: 0, locked: false };
-		swiped = false;
-	}
-	function move(e: PointerEvent) {
-		if (!swipe) return;
-		const dx = e.clientX - swipe.x0;
-		const dy = e.clientY - swipe.y0;
-		if (!swipe.locked) {
-			if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return (swipe = null);
-			if (Math.abs(dx) > 10) {
-				swipe.locked = true;
-				(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-			}
-		}
-		if (swipe.locked) swipe.dx = dx;
-	}
-	function up(i: InboxItemView) {
-		if (!swipe) return;
-		const dx = swipe.dx;
-		swiped = swipe.locked;
-		swipe = null;
-		if (dx < -90) box.close(i, 'delete');
-		else if (dx > 90) toss(i);
-	}
-	function tap(i: InboxItemView) {
-		if (swiped) return;
-		openItem = i;
-	}
-
 	const STATUS: Record<string, string> = { done: 'Сделано', deleted: 'Удалено', processed: 'Разобрано' };
 	async function restore(i: InboxItemView) {
 		try {
@@ -403,52 +378,20 @@
 	}
 </script>
 
-{#snippet row(i: InboxItemView, chip: boolean)}
-	{@const dx = swipe?.key === i.clientId ? swipe.dx : 0}
-	{@const age = ageDays(i.createdAt, now)}
-	{@const f = chip ? folderOf(i) : null}
-	{@const b = firstTextBlock(i.text)}
-	<li class="slot">
-		<span class="under left" class:shown={dx > 0}>В папку…</span>
-		<span class="under right" class:shown={dx < 0}>Удалить</span>
-		<button
-			class="item"
-			style="transform: translateX({dx}px)"
-			draggable={mouse && i.id !== null}
-			ondragstart={(e) => dragStart(e, i)}
-			ondragend={() => ((dragId = null), (over = null))}
-			onpointerdown={(e) => down(e, i)}
-			onpointermove={move}
-			onpointerup={() => up(i)}
-			onpointercancel={() => (swipe = null)}
-			onclick={() => tap(i)}
-		>
-			{#if mem}
-				<!-- «Память» is read again, not sorted: the whole record, formatted (owner 29.12.2026) -->
-				{#if isWord(i)}
-					<span class="t word-line" dir="auto">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{:else if b}<NoteInline nodes={b.content} links={false} />{/if}</span>
-				{:else}
-					<span class="t full">{#if wordOf(i)}<b class="word">{wordOf(i)}</b>{/if}<NoteView doc={i.text} preview links={false} /></span>
-				{/if}
-			{:else}
-				<span class="t">{#if b}<NoteInline nodes={b.content} links={false} />{/if}{#if more(i)}<span class="more"> …</span>{/if}</span>
-			{/if}
-			<span class="meta">
-				{#if mem && i.lang}{LANG_LABEL[i.lang]}{' · '}{/if}
-				{#if i.showOn === 'pressure'}<span class="pin" title="Показывается в «Давлении»" aria-label="Показывается в «Давлении»"><HeartPulse size={12} /></span>{/if}
-				{#if f}<span class="chip"><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={14} soft />{f.name}</span>{/if}
-				{when(sort === 'updated' ? i.updatedAt : i.createdAt)}{#if sort === 'updated' && i.updatedAt !== i.createdAt}{' · изм.'}{/if}
-				{#if i.pending}· не отправлено{/if}
-				{#if age >= appNum('stale_days')}<span class="stale">{Math.floor(age / 7)} нед</span>{/if}
-			</span>
-		</button>
-	</li>
-{/snippet}
-
-{#snippet rows(list: InboxItemView[], chip: boolean)}
-	<ul class="items">
-		{#each list as i (i.clientId)}{@render row(i, chip)}{/each}
-	</ul>
+{#snippet card(i: InboxItemView, f: InboxFolderView | null)}
+	<RecordCard
+		item={i}
+		folder={f}
+		time={when(sort === 'updated' ? i.updatedAt : i.createdAt)}
+		{now}
+		brief
+		onOpen={(x) => (openItem = x)}
+		onPin={(x, on) => box.setPinned(x, on)}
+		onDelete={(x) => box.close(x, 'delete')}
+		onToss={toss}
+		onDragStart={dragStart}
+		onDragEnd={() => ((dragId = null), (over = null))}
+	/>
 {/snippet}
 
 <div class="compose" bind:this={compose} onfocusin={() => (writing = true)}>
@@ -491,6 +434,9 @@
 		{#each INBOX_SORTS as [k, t] (k)}<option value={k}>{t}</option>{/each}
 	</select>
 	<span class="tools">
+	{#if cur && cur !== 'none'}
+		<button class="tool" aria-label="Папка «{cur.name}»: название, образ, удалить" title="Папка: название, образ, удалить" onclick={() => edit(cur)}><FolderPen size={18} /></button>
+	{/if}
 	{#if view === 'tree' && !cur && folders.length}
 		<button class="tool" aria-label={allFolded ? 'Развернуть все папки' : 'Свернуть все папки'} title={allFolded ? 'Развернуть все' : 'Свернуть все'} onclick={foldAll}
 			>{#if allFolded}<ChevronsUpDown size={18} />{:else}<ChevronsDownUp size={18} />{/if}</button
@@ -500,31 +446,12 @@
 	</span>
 </div>
 
-{#if cur && view !== 'cloud' && view !== 'feed'}
-	<!-- inside a folder: the way back, its name, its menu; a row dragged onto «Все» leaves the folder -->
-	<div class="crumb">
-		<button class="back" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (box.current = null)}><ChevronLeft size={18} />Все</button>
-		{#if cur === 'none'}
-			<span class="name"><FolderIcon size={18} /> Без папки</span>
-		{:else}
-			<span class="name"><GoalImage kind={cur.imageKind} value={cur.imageValue} color={cur.color} title={cur.name} size={22} /> {cur.name}</span>
-			<button class="tool" aria-label="Папка: название, образ, удалить" onclick={() => edit(cur)}><Ellipsis size={18} /></button>
-		{/if}
-	</div>
-	{#if wordsHere && hereAll.length}
-		<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" all="Все языки" />
-	{/if}
-	{#if shown.length}
-		{@render rows(shown, false)}
-	{:else}
-		<p class="empty">{langOnly && wordsHere ? 'На этом языке ничего не ждёт.' : mem ? 'Здесь ничего не ждёт. Запиши — ляжет сюда.' : 'В папке пусто. Запиши мысль — она ляжет сюда.'}</p>
-	{/if}
-{:else if view === 'folders'}
+{#if view === 'folders'}
 	<ul class="tiles">
 		{#each folders as f (f.id)}
 			{@const n = box.open.filter((i) => i.folderId === f.id).length}
 			<li>
-				<button class="tile" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} onclick={() => (box.current = f.id)}>
+				<button class="tile" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} onclick={() => openFolder(f.id)}>
 					<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={40} />
 					<span class="tn">{f.name}</span>
 					<span class="meta">{n || 'пусто'}</span>
@@ -533,7 +460,7 @@
 		{/each}
 		{#if loose.length || folders.length}
 			<li>
-				<button class="tile" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (box.current = 'none')}>
+				<button class="tile" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => openFolder('none')}>
 					<span class="plain"><FolderIcon size={22} /></span>
 					<span class="tn">Без папки</span>
 					<span class="meta">{loose.length || 'пусто'}</span>
@@ -561,7 +488,7 @@
 					ondragover={(ev) => dragOver(ev, e.key)}
 					ondragleave={() => (over = null)}
 					ondrop={(ev) => drop(ev, e.key)}
-					onclick={() => (box.current = e.key)}
+					onclick={() => openFolder(e.key)}
 				>
 					{#if size !== 'small'}
 						<span class="cn">
@@ -578,7 +505,7 @@
 		{#if emptyFolders.length}
 			<div class="empties" aria-label="Пустые папки">
 				{#each emptyFolders as e (e.key)}
-					<button class="chip-btn" class:over={over === e.key} ondragover={(ev) => dragOver(ev, e.key)} ondragleave={() => (over = null)} ondrop={(ev) => drop(ev, e.key)} onclick={() => (box.current = e.key)}>
+					<button class="chip-btn" class:over={over === e.key} ondragover={(ev) => dragOver(ev, e.key)} ondragleave={() => (over = null)} ondrop={(ev) => drop(ev, e.key)} onclick={() => openFolder(e.key)}>
 						{#if e.folder}<GoalImage kind={e.folder.imageKind} value={e.folder.imageValue} color={e.folder.color} title={e.folder.name} size={16} soft />{/if}{e.name}
 					</button>
 				{/each}
@@ -587,62 +514,69 @@
 	{:else}
 		<p class="empty">{mem ? 'Память пуста. Запиши слово, наставление или вопрос.' : 'Входящие пусты. Запиши мысль — разберёшь потом.'}</p>
 	{/if}
-{:else if view === 'tree' && folders.length}
-	{#each folders as f (f.id)}
-		{@const list = itemsOf(f.id)}
-		<section class="branch" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} aria-label={f.name}>
-			<div class="bhead">
-				<button class="bfold" aria-expanded={!folded[f.id]} aria-label="{folded[f.id] ? 'Раскрыть' : 'Свернуть'}: {f.name}" onclick={() => fold(String(f.id))}>
-					{#if folded[f.id]}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
-				</button>
-				<button class="bname" aria-expanded={!folded[f.id]} title="Нажатие — свернуть, два — открыть папку" onclick={() => branchTap(f.id)}>
-					<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={22} />
-					<b>{f.name}</b><span class="meta">{list.length}</span>
-				</button>
-				<button class="tool" aria-label="{f.name}: название, образ, удалить" onclick={() => edit(f)}><Ellipsis size={18} /></button>
-			</div>
-			{#if !folded[f.id] && list.length}<div class="bbody">{@render rows(list, false)}</div>{/if}
-		</section>
-	{/each}
-	<section class="branch" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} aria-label="Без папки">
-		<div class="bhead">
-			<button class="bfold" aria-expanded={!folded.none} aria-label="{folded.none ? 'Раскрыть' : 'Свернуть'}: без папки" onclick={() => fold('none')}>
-				{#if folded.none}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
-			</button>
-			<button class="bname" aria-expanded={!folded.none} title="Нажатие — свернуть, два — открыть папку" onclick={() => branchTap('none')}><span class="plain small"><FolderIcon size={16} /></span><b>Без папки</b><span class="meta">{loose.length}</span></button>
-		</div>
-		{#if !folded.none && loose.length}<div class="bbody">{@render rows(loose, false)}</div>{/if}
-	</section>
-{:else if view === 'feed'}
-	<Feed
-		items={sortItems((cur === 'none' ? loose : cur ? itemsOf(cur.id) : box.open).filter(fits), sort)}
-		all={box.open}
-		folders={box.folders}
-		{now}
-		{sort}
-		onOpen={(i) => (openItem = i)}
-		bind:only={box.current}
-	>
-		{#if wordsHere && hereAll.length}
-			<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" all="Все языки" />
-		{/if}
-	</Feed>
-{:else if view === 'cloud'}
-	<MemoryCloud items={[...box.open, ...box.history.filter((i) => i.status === 'done')]} folders={box.folders} {now} onOpen={(i) => (openItem = i)} bind:only={box.current} keep={fits}>
-		{#if wordsHere && hereAll.length}
-			<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" all="Все языки" />
-		{/if}
-	</MemoryCloud>
-{:else if box.open.length}
-	{@render rows(shown, true)}
 {:else}
-	<p class="empty">{mem ? 'Всё усвоено или пока пусто. Запиши — появится здесь.' : 'Входящие пусты. Запиши мысль — разберёшь потом.'}</p>
-{/if}
-{#if box.open.length && view !== 'cloud' && view !== 'feed'}
-	<p class="hint">{mem ? 'Тап — открыть.' : 'Тап — разобрать или переложить в папку.'} {mouse ? 'Мышкой запись перетаскивается на папку.' : `Свайп вправо — в папку или «${mem ? 'усвоено' : 'сделано'}», влево — удалить.`}</p>
+	<!-- the one view of records and the tree (owner 2.1.2027): the folders' chips above, a folder of words — its languages -->
+	{#if folderChips.length > 1 || box.current !== null}
+		<FilterChips options={folderChips} bind:value={box.current} total={box.open.length} label="Какие папки" pick="Папки">
+			{#snippet icon(k)}
+				{@const f = folders.find((x) => x.id === k)}
+				{#if f}<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={16} soft />{/if}
+			{/snippet}
+		</FilterChips>
+	{/if}
+	{#if wordsHere && hereAll.length}
+		<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" all="Все языки" />
+	{/if}
+	{#if view === 'tree' && folders.length}
+		{#each treeFolders as f (f.id)}
+			{@const list = pinnedFirst(itemsOf(f.id).filter(fits))}
+			<section class="branch" class:over={over === f.id} ondragover={(e) => dragOver(e, f.id)} ondragleave={() => (over = null)} ondrop={(e) => drop(e, f.id)} aria-label={f.name}>
+				<div class="bhead">
+					<button class="bfold" aria-expanded={!folded[f.id]} aria-label="{folded[f.id] ? 'Раскрыть' : 'Свернуть'}: {f.name}" onclick={() => fold(String(f.id))}>
+						{#if folded[f.id]}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
+					</button>
+					<button class="bname" aria-expanded={!folded[f.id]} title="Нажатие — свернуть, два — открыть папку" onclick={() => branchTap(f.id)}>
+						<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={22} />
+						<b>{f.name}</b><span class="meta">{list.length}</span>
+					</button>
+					<button class="tool" aria-label="{f.name}: название, образ, удалить" onclick={() => edit(f)}><Ellipsis size={18} /></button>
+				</div>
+				{#if !folded[f.id] && list.length}<div class="bbody">{#each list as i (i.clientId)}{@render card(i, f)}{/each}</div>{/if}
+			</section>
+		{/each}
+		{#if cur === null || cur === 'none'}
+			<section class="branch" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} aria-label="Без папки">
+				<div class="bhead">
+					<button class="bfold" aria-expanded={!folded.none} aria-label="{folded.none ? 'Раскрыть' : 'Свернуть'}: без папки" onclick={() => fold('none')}>
+						{#if folded.none}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
+					</button>
+					<button class="bname" aria-expanded={!folded.none} title="Нажатие — свернуть, два — открыть папку" onclick={() => branchTap('none')}><span class="plain small"><FolderIcon size={16} /></span><b>Без папки</b><span class="meta">{loose.length}</span></button>
+				</div>
+				{#if !folded.none && loose.length}<div class="bbody">{#each pinnedFirst(loose) as i (i.clientId)}{@render card(i, null)}{/each}</div>{/if}
+			</section>
+		{/if}
+	{:else if box.open.length}
+		<Feed
+			items={sortItems((cur === 'none' ? loose : cur ? itemsOf(cur.id) : box.open).filter(fits), sort)}
+			folders={box.folders}
+			{now}
+			{sort}
+			chip={cur === null}
+			days={!wordsHere}
+			onOpen={(i) => (openItem = i)}
+			onPin={(i, on) => box.setPinned(i, on)}
+			onDelete={(i) => box.close(i, 'delete')}
+			onToss={toss}
+		/>
+	{:else}
+		<p class="empty">{mem ? 'Всё усвоено или пока пусто. Запиши — появится здесь.' : 'Входящие пусты. Запиши мысль — разберёшь потом.'}</p>
+	{/if}
+	{#if box.open.length}
+		<p class="hint">Нажатие — развернуть, два — открыть. {mouse ? 'Мышкой запись перетаскивается на папку.' : `Свайп вправо — в папку или «${mem ? 'усвоено' : 'сделано'}», влево — удалить.`}</p>
+	{/if}
 {/if}
 
-{#if mem && gathered.length && view !== 'cloud'}
+{#if mem && gathered.length}
 	<!-- «Память»: what was found or learnt stays — a tap opens it, to read again or to take it back to work -->
 	<button class="hist-toggle" aria-expanded={showHistory} onclick={() => (showHistory = !showHistory)}>
 		{wordsHere ? 'Найдено' : 'Усвоено'} · {gathered.length}
@@ -690,7 +624,7 @@
 	{@const t = tossing}
 	<div class="backdrop" role="presentation" onclick={() => (tossing = null)}></div>
 	<div class="sheet" role="dialog" aria-label="Куда?">
-		<header><span class="title one">{firstPara(t)}</span><button class="done" onclick={() => (tossing = null)}>Отмена</button></header>
+		<header><span class="title one">{firstLineOf(t)}</span><button class="done" onclick={() => (tossing = null)}>Отмена</button></header>
 		<div class="where">
 			{#each targets as f (f.id)}
 				<button onclick={() => tossTo(f.id)}><GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={22} /><span>{f.name}</span></button>
@@ -885,35 +819,6 @@
 	.bar .tool {
 		background: var(--surface);
 		color: var(--text);
-	}
-	.crumb {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		margin: 0 0 10px;
-	}
-	.back {
-		display: inline-flex;
-		align-items: center;
-		min-height: 36px;
-		padding: 0 10px 0 4px;
-		border: none;
-		border-radius: 10px;
-		background: var(--surface);
-		color: var(--text);
-		font: inherit;
-		cursor: pointer;
-	}
-	.name {
-		flex: 1;
-		min-width: 0;
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-weight: 600;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 	.over {
 		outline: 2px dashed var(--text);
@@ -1131,8 +1036,10 @@
 	}
 	/* the folder's items hang under it on a line, as a tree's branch */
 	.bbody {
+		display: grid;
+		gap: 8px;
 		margin-left: 15px;
-		padding-left: 12px;
+		padding: 2px 0 4px 12px;
 		border-left: 2px solid var(--line);
 	}
 	.chip {
@@ -1284,31 +1191,6 @@
 		margin: 0;
 		padding: 0;
 	}
-	.slot {
-		position: relative;
-		margin-bottom: 6px;
-		border-radius: 12px;
-		overflow: hidden;
-	}
-	.under {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		display: none;
-		align-items: center;
-		padding: 0 16px;
-		font-size: 14px;
-		color: var(--muted);
-	}
-	.under.shown {
-		display: flex;
-	}
-	.under.left {
-		left: 0;
-	}
-	.under.right {
-		right: 0;
-	}
 	.item {
 		position: relative;
 		display: flex;
@@ -1330,25 +1212,10 @@
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-	.more {
-		color: var(--muted);
-	}
 	.meta {
 		display: block;
 		color: var(--muted);
 		font-size: 12px;
-	}
-	.pin {
-		display: inline-flex;
-		margin-right: 6px;
-		vertical-align: middle;
-		color: var(--link);
-	}
-	.stale {
-		margin-left: 6px;
-		padding: 0 6px;
-		border: 1px solid var(--line);
-		border-radius: 999px;
 	}
 	.hint,
 	.empty {
