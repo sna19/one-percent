@@ -43,7 +43,6 @@
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Star from '@lucide/svelte/icons/star';
 	import Flag from '@lucide/svelte/icons/flag';
-	import LinkIcon from '@lucide/svelte/icons/link';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import { backFrom } from '#lib/back.js';
 	import CalendarArrowRight from '@lucide/svelte/icons/calendar-arrow-right';
@@ -538,18 +537,6 @@
 		if (!title) return;
 		input.value = '';
 		if (await stepCall({ action: 'create', goalId: p.goalId, practiceId: p.id, title })) await load();
-	}
-
-	// #27: the link icon — the practice's note links go to the «Ссылки» tab
-	async function toggleInLinks(p: PracticeView) {
-		const on = !p.inLinks;
-		const x = week?.practices.find((q) => q.id === p.id);
-		if (x) x.inLinks = on;
-		const r = await fetch('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'set', practiceId: p.id, on }) }).catch(() => undefined);
-		if (!r?.ok) {
-			if (x) x.inLinks = !on;
-			problem = 'Не сохранилось: нет связи с сервером';
-		}
 	}
 
 	// task 12: the «Рекомендовать» star — shown at once, saved on the server; back on failure
@@ -1820,14 +1807,6 @@
 		onclick={() => (whenFor = { p, day: viewDay })}><CalendarArrowRight size={22} /></button
 	>
 	{@render star(p)}
-	<button
-		class="link-btn"
-		class:on={p.inLinks}
-		aria-pressed={!!p.inLinks}
-		aria-label="{p.title}: {p.inLinks ? 'убрать из «Ссылок»' : 'в «Ссылки»'}"
-		title={p.inLinks ? 'В «Ссылках»' : 'В «Ссылки»'}
-		onclick={() => toggleInLinks(p)}><LinkIcon size={20} strokeWidth={p.inLinks ? 2.6 : 2} /></button
-	>
 	<a
 		class="flag-btn"
 		class:dim={!week?.milestones?.[p.goalId]}
@@ -2773,13 +2752,6 @@
 		color: var(--fg);
 		font: inherit;
 		cursor: pointer;
-	}
-	.actions .link-btn {
-		opacity: 0.45;
-	}
-	.actions .link-btn.on {
-		opacity: 1;
-		color: var(--link);
 	}
 	.actions .flag-btn.dim,
 	.actions button.dim {

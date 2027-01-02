@@ -288,6 +288,13 @@
       "when": 1798530856048,
       "tag": "0040_deep_magdalene",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798877282197,
+      "tag": "0041_curly_lucky_pierre",
+      "breakpoints": true
     }
   ]
 }

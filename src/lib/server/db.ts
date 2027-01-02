@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { moveMemoryWords } from './memoryMove.js';
+import { moveOldLinks } from './links.js';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import * as schema from './schema.js';
@@ -34,6 +35,7 @@ export function openDb(path: string, migrationsFolder = migrationsDir): { sqlite
 		has("select 1 from pragma_table_info('inbox_folders') where name = 'space'")
 	)
 		moveMemoryWords(db);
+	if (has("select 1 from sqlite_master where type = 'table' and name = 'links'")) moveOldLinks(db);
 	return { sqlite, db };
 }
 

@@ -629,3 +629,19 @@ export const planDays = sqliteTable('plan_days', {
 	slot: text('slot', { enum: ['lunch', 'dinner'] }),
 	updatedAt: createdAt()
 });
+
+// ── «Ссылки» (2.1.2027): a module of its own — folders and links, nothing tied to goals ──
+
+export const linkFolders = sqliteTable('link_folders', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	name: text('name').notNull(),
+	createdAt: text('created_at').notNull()
+});
+
+export const links = sqliteTable('links', {
+	id: integer('id').primaryKey({ autoIncrement: true }),
+	folderId: integer('folder_id').references(() => linkFolders.id, { onDelete: 'set null' }),
+	title: text('title').notNull(),
+	url: text('url').notNull(),
+	createdAt: text('created_at').notNull()
+});
