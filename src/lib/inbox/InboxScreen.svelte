@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import ListIcon from '@lucide/svelte/icons/list';
 	import FolderTree from '@lucide/svelte/icons/folder-tree';
 	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
@@ -36,6 +35,7 @@
 	import FilterChips from '../FilterChips.svelte';
 	import { isLang, LANGS, type Lang } from '../memory.js';
 	import { wordOf } from '../inbox.js';
+	import { tapper } from '../taps.js';
 
 	/**
 	 * Spec 008 — «Входящие»: a field on top to write, the items newest first, a tap opens one for sorting,
@@ -78,18 +78,19 @@
 	const now = $derived(new Date(`${today}T23:59:59`));
 
 	// ── folders ─────────────────────────────────────────────────────────────
-	type View = 'list' | 'feed' | 'tree' | 'folders' | 'map' | 'cloud';
-	const VIEWS: [View, string, typeof ListIcon][] = [
-		['list', 'Списком', ListIcon],
+	type View = 'feed' | 'tree' | 'folders' | 'map' | 'cloud';
+	// 2.1.2027 (owner): «Первая опция — список (простой) уже не нужна. По умолчанию давай поставим то, что ты сделал»:
+	// the plain list view is gone, the feed is the first and the default
+	const VIEWS: [View, string, typeof Newspaper][] = [
 		// 2.1.2027 (owner): «все записи, включая внутренние, как лента, которую читаешь»
 		['feed', 'Лентой: все записи целиком, одна за другой', Newspaper],
 		['tree', 'Деревом', FolderTree],
 		['folders', 'Папками', LayoutGrid],
 		['map', 'Картой: папка тем больше, чем больше в ней записей', LayoutDashboard],
 		// 29.12.2026 (owner): «увидеть все слова визуально… сразу по всем пробежаться, нажать на то что интересно»
-		...(mem ? ([['cloud', 'Облаком: все записи разом, ждущее — крупнее', Cloud]] as [View, string, typeof ListIcon][]) : [])
+		...(mem ? ([['cloud', 'Облаком: все записи разом, ждущее — крупнее', Cloud]] as [View, string, typeof Newspaper][]) : [])
 	];
-	let view = $state<View>('list');
+	let view = $state<View>('feed');
 	let sort = $state<InboxSort>('created');
 	let folded = $state<Record<string, boolean>>({});
 	/** the folder in the form: id null — a new one */
@@ -219,6 +220,14 @@
 		folded[k] = !folded[k];
 		keep(K('folded'), folded);
 	}
+	/** a branch's name: one tap folds it, two go into the folder (owner 2.1.2027: «свернуть одним нажатием, управлять — двумя») */
+	const tapBranch = tapper();
+	const branchTap = (k: number | 'none') =>
+		tapBranch(
+			k,
+			() => fold(String(k)),
+			() => (box.current = k)
+		);
 	/** 2.1.2027 (owner): «в опции дерева добавь „свернуть все“ через иконку» — every branch at once, and back */
 	const allFolded = $derived([...folders.map((f) => String(f.id)), 'none'].every((k) => folded[k]));
 	function foldAll() {
@@ -586,7 +595,7 @@
 				<button class="bfold" aria-expanded={!folded[f.id]} aria-label="{folded[f.id] ? 'Раскрыть' : 'Свернуть'}: {f.name}" onclick={() => fold(String(f.id))}>
 					{#if folded[f.id]}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
 				</button>
-				<button class="bname" onclick={() => (box.current = f.id)}>
+				<button class="bname" aria-expanded={!folded[f.id]} title="Нажатие — свернуть, два — открыть папку" onclick={() => branchTap(f.id)}>
 					<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={22} />
 					<b>{f.name}</b><span class="meta">{list.length}</span>
 				</button>
@@ -600,7 +609,7 @@
 			<button class="bfold" aria-expanded={!folded.none} aria-label="{folded.none ? 'Раскрыть' : 'Свернуть'}: без папки" onclick={() => fold('none')}>
 				{#if folded.none}<ChevronRight size={18} />{:else}<ChevronDown size={18} />{/if}
 			</button>
-			<button class="bname" onclick={() => (box.current = 'none')}><span class="plain small"><FolderIcon size={16} /></span><b>Без папки</b><span class="meta">{loose.length}</span></button>
+			<button class="bname" aria-expanded={!folded.none} title="Нажатие — свернуть, два — открыть папку" onclick={() => branchTap('none')}><span class="plain small"><FolderIcon size={16} /></span><b>Без папки</b><span class="meta">{loose.length}</span></button>
 		</div>
 		{#if !folded.none && loose.length}<div class="bbody">{@render rows(loose, false)}</div>{/if}
 	</section>
@@ -1113,6 +1122,7 @@
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
+		touch-action: manipulation;
 	}
 	.bname b {
 		overflow: hidden;

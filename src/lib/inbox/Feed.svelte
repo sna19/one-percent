@@ -5,6 +5,7 @@
 	import NoteView from '../NoteView.svelte';
 	import FilterChips from '../FilterChips.svelte';
 	import { colorOf } from '../palette.js';
+	import { tapper } from '../taps.js';
 	import { docToPlain, wordOf, type InboxFolderView, type InboxItemView, type InboxSort } from '../inbox.js';
 
 	/**
@@ -39,7 +40,21 @@
 		const t = docToPlain(i.text);
 		return t.length > 450 || t.split('\n').filter((l) => l.trim()).length > 8;
 	};
-	let opened = $state<Record<string, boolean>>({});
+	/*
+	 * 2.1.2027 (owner): «Свернуть одним нажатием, а управлять и редактировать — двумя нажатиями. Так я смогу лучше
+	 * управлять экраном». One tap on a card: whole ↔ its first line (a long one starts as a look at its beginning,
+	 * with «Продолжить»); two taps: the record's sheet — change, move, delete.
+	 */
+	type Shape = 'full' | 'line' | 'look';
+	let shapes = $state<Record<string, Shape>>({});
+	const shapeOf = (i: InboxItemView): Shape => shapes[i.clientId] ?? (isLong(i) ? 'look' : 'full');
+	const tap = tapper();
+	const tapCard = (i: InboxItemView) =>
+		tap(
+			i.clientId,
+			() => (shapes[i.clientId] = shapeOf(i) === 'full' ? 'line' : 'full'),
+			() => onOpen(i)
+		);
 
 	const fmtTime = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' });
 	const fmtDay = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' });
@@ -91,7 +106,7 @@
 			{#each g.items as i (i.clientId)}
 				{@const f = folderOf(i)}
 				{@const long = isLong(i)}
-				{@const open = !long || opened[i.clientId]}
+				{@const shape = shapeOf(i)}
 				{@const c = colorOf(f?.color ?? 'slate')}
 				<article class="card" style="--c-light:{c.light};--c-dark:{c.dark}">
 					<header>
@@ -99,12 +114,20 @@
 						<span class="when">{fmtTime.format(new Date(stamp(i)))}{#if i.pending}{' · не отправлено'}{/if}</span>
 						<button class="tool" aria-label="Открыть запись" title="Открыть: изменить, в папку, удалить" onclick={() => onOpen(i)}><Ellipsis size={18} /></button>
 					</header>
-					<div class="body" class:folded={!open}>
+					<div
+						class="body {shape}"
+						role="button"
+						tabindex="0"
+						aria-expanded={shape === 'full'}
+						aria-label="{shape === 'full' ? 'Свернуть' : 'Развернуть'}; два нажатия — изменить"
+						onclick={() => tapCard(i)}
+						onkeydown={(e) => e.key === 'Enter' && tapCard(i)}
+					>
 						{#if wordOf(i)}<p class="word" dir="auto">{wordOf(i)}</p>{/if}
-						<NoteView doc={i.text} readonly onOpen={() => onOpen(i)} />
+						<NoteView doc={i.text} preview />
 					</div>
-					{#if long}
-						<button class="cont" aria-expanded={open} onclick={() => (opened[i.clientId] = !open)}>{open ? 'Свернуть' : 'Продолжить'}</button>
+					{#if long && shape !== 'line'}
+						<button class="cont" aria-expanded={shape === 'full'} onclick={() => (shapes[i.clientId] = shape === 'full' ? 'look' : 'full')}>{shape === 'full' ? 'Свернуть' : 'Продолжить'}</button>
 					{/if}
 				</article>
 			{/each}
@@ -184,6 +207,9 @@
 	.body {
 		font-size: 16px;
 		line-height: 1.5;
+		cursor: pointer;
+		/* two quick taps are ours, not the browser's zoom */
+		touch-action: manipulation;
 	}
 	.body :global(.note-view) {
 		font-size: inherit;
@@ -193,11 +219,18 @@
 		margin-top: 6px;
 	}
 	/* a long record: about eight lines, fading out over the card */
-	.body.folded {
+	.body.look {
 		max-height: 12em;
 		overflow: hidden;
 		-webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
 		mask-image: linear-gradient(to bottom, #000 70%, transparent);
+	}
+	/* folded by a tap: the first line only */
+	.body.line {
+		max-height: 1.7em;
+		overflow: hidden;
+		-webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+		mask-image: linear-gradient(to bottom, #000 60%, transparent);
 	}
 	.word {
 		margin: 0 0 2px;
