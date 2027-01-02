@@ -68,6 +68,7 @@
 		bind:value={only}
 		total={items.length}
 		label="Какие папки"
+		pick="Папки"
 	>
 		{#snippet icon(k)}
 			{@const f = folders.find((x) => x.id === k)}

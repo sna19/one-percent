@@ -75,7 +75,7 @@
 </script>
 
 {#if chips.length > 1 || only !== null}
-	<FilterChips options={chips} bind:value={only} total={all.length} label="Какие папки">
+	<FilterChips options={chips} bind:value={only} total={all.length} label="Какие папки" pick="Папки">
 		{#snippet icon(k)}
 			{@const f = folders.find((x) => x.id === k)}
 			{#if f}<GoalImage kind={f.imageKind} value={f.imageValue} color={f.color} title={f.name} size={16} soft />{/if}

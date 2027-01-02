@@ -202,9 +202,17 @@
 	]);
 	const mapCells = $derived(treemap(mapEntries, (e) => e.n, mapW, mapH));
 	const emptyFolders = $derived(mapEntries.filter((e) => !e.n && e.folder));
+	/**
+	 * 2.1.2027 (owner): «открыл какой-то вид, выбрал папку, перешёл в ленту — пусть сохранит выбранную папку и покажет
+	 * только её записи. Чтобы это работало для всех. Нажал дважды на вид — выйдет из папки в корень». Another view
+	 * keeps the open folder; the view already on, tapped again, goes back to all.
+	 */
 	function setView(v: View) {
+		if (v === view) {
+			box.current = null;
+			return;
+		}
 		view = v;
-		box.current = null;
 		keep(K('view'), v);
 	}
 	function fold(k: string) {
