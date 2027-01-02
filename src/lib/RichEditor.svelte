@@ -11,6 +11,8 @@
 	import ListOrdered from '@lucide/svelte/icons/list-ordered';
 	import Baseline from '@lucide/svelte/icons/baseline';
 	import Highlighter from '@lucide/svelte/icons/highlighter';
+	import Undo2 from '@lucide/svelte/icons/undo-2';
+	import Redo2 from '@lucide/svelte/icons/redo-2';
 	import { palette } from './palette.js';
 	import { Ink, INKS, MARKERS, MARKER_NAMES, markerOf, markerValue, type MarkerKey } from './noteStyle.js';
 	import { safeHref, type NoteDoc } from './note.js';
@@ -23,6 +25,9 @@
 	 * reasonable height, then scrolls; ⤢ opens it on the whole screen, «Готово» brings it back.
 	 * `fold` (12.12.2026, the inbox): the toolbar is folded away, a small hook on the field's top edge shows it and
 	 * hides it again — it never opens by itself.
+	 * 2.1.2027 (owner): «Редактор нужно расширить: открыть на весь экран, undo/redo, а также размер шрифта (headers)».
+	 * ↶ ↷ and ⤢ keep to the right end of the toolbar, in sight even when the row scrolls sideways; «Aa» opens the sizes:
+	 * plain text and three headings.
 	 */
 	interface Props {
 		doc: NoteDoc | null;
@@ -92,7 +97,7 @@
 			element: host,
 			extensions: [
 				StarterKit.configure({
-					heading: { levels: [3] },
+					heading: { levels: [1, 2, 3] },
 					code: false,
 					codeBlock: false,
 					blockquote: false,
@@ -151,15 +156,41 @@
 		{ name: 'bold', label: 'Жирный', icon: 'B', run: (e: Editor) => e.chain().focus().toggleBold().run() },
 		{ name: 'italic', label: 'Курсив', icon: 'I', run: (e: Editor) => e.chain().focus().toggleItalic().run() },
 		{ name: 'underline', label: 'Подчёркнутый', icon: 'U', run: (e: Editor) => e.chain().focus().toggleUnderline().run() },
-		{ name: 'strike', label: 'Зачёркнутый', icon: 'S', run: (e: Editor) => e.chain().focus().toggleStrike().run() },
-		{ name: 'heading', label: 'Заголовок', icon: 'H', run: (e: Editor) => e.chain().focus().toggleHeading({ level: 3 }).run() }
+		{ name: 'strike', label: 'Зачёркнутый', icon: 'S', run: (e: Editor) => e.chain().focus().toggleStrike().run() }
 	];
+	/** the sizes, small to big: plain text, then the headings (level 3 is the old «H», the smallest) */
+	type Level = 1 | 2 | 3;
+	const SIZES: { level: Level | null; label: string; px: number }[] = [
+		{ level: null, label: 'Обычный текст', px: 14 },
+		{ level: 3, label: 'Заголовок мелкий', px: 17 },
+		{ level: 2, label: 'Заголовок средний', px: 20 },
+		{ level: 1, label: 'Заголовок крупный', px: 24 }
+	];
+	const levelNow = $derived.by((): Level | null => {
+		void tick;
+		for (const l of [1, 2, 3] as const) if (editor?.isActive('heading', { level: l })) return l;
+		return null;
+	});
+	function size(level: Level | null) {
+		if (!editor) return;
+		if (level) editor.chain().focus().setHeading({ level }).run();
+		else editor.chain().focus().setParagraph().run();
+		swatches = null;
+	}
+	const canUndo = $derived.by(() => {
+		void tick;
+		return !!editor?.can().undo();
+	});
+	const canRedo = $derived.by(() => {
+		void tick;
+		return !!editor?.can().redo();
+	});
 	const lists = [
 		{ name: 'bulletList', label: 'Список', icon: '•', run: (e: Editor) => e.chain().focus().toggleBulletList().run() },
 		{ name: 'taskList', label: 'Чеклист', icon: '☑', run: (e: Editor) => e.chain().focus().toggleTaskList().run() }
 	];
 	/** which row of colours is open under the toolbar */
-	let swatches = $state<'ink' | 'marker' | null>(null);
+	let swatches = $state<'ink' | 'marker' | 'size' | null>(null);
 	const inkNow = $derived.by(() => {
 		void tick;
 		return (editor?.getAttributes('ink').color as string | undefined) ?? null;
@@ -295,6 +326,7 @@
 	{#if bar}
 	<div class="bar" transition:slide={{ duration: fold ? 160 : 0 }}>
 		<div class="toolbar" role="toolbar" aria-label="Форматирование">
+			<div class="tools">
 			{#each tools as t (t.name)}
 				<button
 					class="tool tool-{t.name}"
@@ -305,6 +337,9 @@
 					onclick={() => editor && t.run(editor)}>{t.icon}</button
 				>
 			{/each}
+			<button class="tool tool-size" class:on={swatches === 'size' || !!levelNow} aria-label="Размер: текст или заголовок" aria-expanded={swatches === 'size'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'size' ? null : 'size')}
+				>{#if levelNow}H<sub>{levelNow}</sub>{:else}Aa{/if}</button
+			>
 			<button class="tool" class:on={swatches === 'ink' || !!inkNow} aria-label="Цвет текста" aria-expanded={swatches === 'ink'} onpointerdown={(e) => e.preventDefault()} onclick={() => (swatches = swatches === 'ink' ? null : 'ink')}
 				><span class="inkmark" style:color={inkNow ? `var(--ink-${inkNow})` : undefined}><Baseline size={18} /></span></button
 			>
@@ -326,16 +361,24 @@
 				onpointerdown={(e) => e.preventDefault()}
 				onclick={() => (linkForm ? (linkForm = null) : openLinkForm())}><LinkIcon size={18} /></button
 			>
-			<button
-				class="tool"
-				class:on={full}
-				aria-label={full ? 'Свернуть' : 'На весь экран'}
-				aria-pressed={full}
-				onpointerdown={(e) => e.preventDefault()}
-				onclick={() => (full = !full)}><Maximize2 size={17} /></button
-			>
+			</div>
+			<!-- always in sight: a step back and forward, the whole screen -->
+			<div class="ends">
+			<button class="tool" aria-label="Отменить" title="Отменить (⌘Z)" disabled={!canUndo} onpointerdown={(e) => e.preventDefault()} onclick={() => editor?.chain().focus().undo().run()}><Undo2 size={18} /></button>
+			<button class="tool" aria-label="Повторить" title="Повторить (⇧⌘Z)" disabled={!canRedo} onpointerdown={(e) => e.preventDefault()} onclick={() => editor?.chain().focus().redo().run()}><Redo2 size={18} /></button>
+			<!-- on the whole screen «Готово» above brings it back -->
+			{#if !full}
+				<button class="tool" aria-label="На весь экран" title="На весь экран" onpointerdown={(e) => e.preventDefault()} onclick={() => (full = true)}><Maximize2 size={17} /></button>
+			{/if}
+			</div>
 		</div>
-		{#if swatches === 'ink'}
+		{#if swatches === 'size'}
+			<div class="swatches sizes" role="toolbar" aria-label="Размер">
+				{#each SIZES as z (z.label)}
+					<button class="sz" class:on={levelNow === z.level} style:font-size="{z.px}px" aria-label={z.label} title={z.label} aria-pressed={levelNow === z.level} onpointerdown={(e) => e.preventDefault()} onclick={() => size(z.level)}>Aa</button>
+				{/each}
+			</div>
+		{:else if swatches === 'ink'}
 			<div class="swatches" role="toolbar" aria-label="Цвет текста">
 				<button class="sw none" aria-label="Обычный цвет" aria-pressed={!inkNow} onpointerdown={(e) => e.preventDefault()} onclick={() => ink(null)}>A</button>
 				{#each INKS as k (k)}
@@ -554,24 +597,51 @@
 	.rich.fold:not(.full) .swatches {
 		background: none;
 	}
-	/* folded away it is one row that scrolls sideways: the field stays a field, not a panel of buttons */
-	.rich.fold:not(.full) .toolbar,
+	/*
+	 * folded away it is one row: the formatting scrolls sideways, ↶ ↷ ⤢ stay at its right end — the field stays a
+	 * field, not a panel of buttons
+	 */
+	.rich.fold:not(.full) .toolbar {
+		flex-wrap: nowrap;
+	}
+	.rich.fold:not(.full) .tools {
+		display: flex;
+		gap: 2px;
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+	.rich.fold:not(.full) .tools,
 	.rich.fold:not(.full) .swatches {
 		flex-wrap: nowrap;
 		overflow-x: auto;
 		scrollbar-width: none;
 		-webkit-overflow-scrolling: touch;
 	}
-	.rich.fold:not(.full) .toolbar::-webkit-scrollbar,
+	.rich.fold:not(.full) .tools::-webkit-scrollbar,
 	.rich.fold:not(.full) .swatches::-webkit-scrollbar {
 		display: none;
+	}
+	.rich.fold:not(.full) .ends > :first-child {
+		margin-left: 0;
+	}
+	.rich.fold:not(.full) .ends {
+		display: flex;
+		gap: 2px;
+		flex: none;
+		padding-left: 2px;
+		border-left: 1px solid var(--line);
 	}
 	.rich.fold:not(.full) .tool {
 		width: 40px;
 	}
+	@media (max-width: 559px) {
+		.rich.fold:not(.full) .ends .tool {
+			width: 36px;
+		}
+	}
 	/* on the phone the row does not fit: its edge fades — there is more to the right */
 	@media (max-width: 559px) {
-		.rich.fold:not(.full) .toolbar {
+		.rich.fold:not(.full) .tools {
 			mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 		}
 	}
@@ -603,7 +673,9 @@
 	}
 	/* the thought: the first paragraph of an inbox item */
 	.rich.titled .editor :global(.note-editor > p:first-child),
-	.rich.titled .editor :global(.note-editor > h3:first-child) {
+	.rich.titled .editor :global(.note-editor > h3:first-child),
+	.rich.titled .editor :global(.note-editor > h2:first-child),
+	.rich.titled .editor :global(.note-editor > h1:first-child) {
 		font-weight: 600;
 	}
 	.rich.titled .editor :global(.note-editor > p:first-child) {
@@ -617,6 +689,18 @@
 		padding: 4px;
 		border-radius: 10px;
 		background: var(--bg);
+	}
+	/* the formatting flows with the row; ↶ ↷ ⤢ follow it and keep to the right of the last line */
+	.tools,
+	.ends {
+		display: contents;
+	}
+	.ends > :first-child {
+		margin-left: auto;
+	}
+	.tool:disabled {
+		opacity: 0.35;
+		cursor: default;
 	}
 	.tool {
 		flex: none;
@@ -652,9 +736,28 @@
 	.tool-strike {
 		text-decoration: line-through;
 	}
-	.tool-heading {
-		font-weight: 800;
-		font-size: 19px;
+	.tool-size {
+		font-weight: 700;
+		font-size: 16px;
+	}
+	.tool-size sub {
+		font-size: 11px;
+	}
+	.sz {
+		flex: none;
+		min-width: 48px;
+		height: 40px;
+		padding: 0 8px;
+		border: 2px solid transparent;
+		border-radius: 10px;
+		background: var(--surface);
+		color: var(--text);
+		font-weight: 700;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.sz.on {
+		border-color: var(--text);
 	}
 	.tool {
 		display: flex;
@@ -703,10 +806,20 @@
 		border-style: solid;
 		border-color: var(--text);
 	}
+	.editor :global(.note-editor h1),
+	.editor :global(.note-editor h2),
 	.editor :global(.note-editor h3) {
 		margin: 12px 0 4px;
-		font-size: 18px;
 		line-height: 1.3;
+	}
+	.editor :global(.note-editor h1) {
+		font-size: 24px;
+	}
+	.editor :global(.note-editor h2) {
+		font-size: 20px;
+	}
+	.editor :global(.note-editor h3) {
+		font-size: 18px;
 	}
 	.editor :global(.note-editor ol) {
 		padding-left: 24px;

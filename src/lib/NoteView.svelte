@@ -52,7 +52,9 @@
 	{#if n.type === 'paragraph'}
 		<p><NoteInline nodes={n.content} {links} breaks /></p>
 	{:else if n.type === 'heading'}
-		<h3><NoteInline nodes={n.content} {links} breaks /></h3>
+		<!-- 2.1.2027: three sizes of heading; level 3 is the old one, the smallest -->
+		{@const lv = Number(n.attrs?.level) === 1 ? 1 : Number(n.attrs?.level) === 2 ? 2 : 3}
+		<svelte:element this={`h${lv}`}><NoteInline nodes={n.content} {links} breaks /></svelte:element>
 	{:else if n.type === 'orderedList'}
 		<ol start={Number(n.attrs?.start) || 1}>
 			{#each n.content ?? [] as li, i (i)}
@@ -116,11 +118,23 @@
 	ol {
 		padding-left: 22px;
 	}
+	h1,
+	h2,
 	h3 {
 		margin: 6px 0 2px;
-		font-size: 15px;
 		line-height: 1.3;
 	}
+	h1 {
+		font-size: 1.5em;
+	}
+	h2 {
+		font-size: 1.25em;
+	}
+	h3 {
+		font-size: 1.05em;
+	}
+	.preview h1,
+	.preview h2,
 	.preview h3 {
 		margin: 0;
 	}
