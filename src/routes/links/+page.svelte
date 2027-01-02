@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
@@ -19,16 +20,25 @@
 	 * отдельный… работа с папками должна максимально упроститься. Это должно быть быстро и просто». Folders and links
 	 * of their own, nothing of goals. The field adds into the open folder (pasted text — every address in it); a tap
 	 * opens the site; ⋯ — the title, the address, the folder, delete.
+	 * The same day: «Возможно показ в виде дерева?» — one screen, a branch per folder with its links; a branch folds
+	 * (remembered); + on a branch writes the next link into it; a folder tapped in a link's sheet moves it at once.
 	 */
 	let data = $state<LinksData | null>(null);
 	let error = $state<string | null>(null);
 	let toast = $state<string | null>(null);
-	let cur = $state<number | null>(null);
+	/** where the field writes: a folder chosen by its + (null — without a folder) */
+	let target = $state<number | null>(null);
+	let folded = $state<(number | 'none')[]>([]);
 	let draft = $state('');
 	let query = $state('');
 	let field = $state<HTMLInputElement | undefined>();
 
 	onMount(async () => {
+		try {
+			folded = JSON.parse(localStorage.getItem('links-tree-folded') ?? '[]');
+		} catch {
+			/* private mode */
+		}
 		await load();
 		nav.restore(keyOf(page.url));
 	});
@@ -61,9 +71,24 @@
 		toastTimer = setTimeout(() => (toast = null), 2200);
 	}
 
-	const folder = $derived(cur === null ? null : (data?.folders.find((f) => f.id === cur) ?? null));
+	function fold(k: number | 'none') {
+		folded = folded.includes(k) ? folded.filter((x) => x !== k) : [...folded, k];
+		try {
+			localStorage.setItem('links-tree-folded', JSON.stringify(folded));
+		} catch {
+			/* not critical */
+		}
+	}
+	/** + on a branch: the field writes into that folder, the branch opens */
+	function addInto(id: number) {
+		target = id;
+		if (folded.includes(id)) fold(id);
+		field?.focus();
+	}
+	const folder = $derived(target === null ? null : (data?.folders.find((f) => f.id === target) ?? null));
 	const countOf = (id: number) => data?.links.filter((l) => l.folderId === id).length ?? 0;
-	const here = $derived((data?.links ?? []).filter((l) => l.folderId === cur));
+	const inFolder = (id: number | null) => (data?.links ?? []).filter((l) => l.folderId === id);
+	const loose = $derived(inFolder(null));
 	const nq = (x: string) => x.toLocaleLowerCase('ru').replace(/ё/g, 'е');
 	const domain = (url: string) => {
 		if (url.startsWith('mailto:')) return url.slice(7);
@@ -82,7 +107,7 @@
 	async function add() {
 		const text = draft.trim();
 		if (!text) return;
-		const j = await post({ action: 'add', text, folderId: cur });
+		const j = await post({ action: 'add', text, folderId: folder?.id ?? null });
 		if (!j) return;
 		draft = '';
 		const n = j.added as number;
@@ -99,6 +124,11 @@
 		eTitle = l.title;
 		eUrl = l.url;
 		eFolder = l.folderId;
+	}
+	/** a folder tapped in the sheet: the link moves there and the sheet closes (with any other change) */
+	function moveTo(id: number | null) {
+		eFolder = id;
+		void closeLink();
 	}
 	async function closeLink() {
 		const l = editing;
@@ -125,7 +155,7 @@
 		if (!f || !f.name.trim()) return;
 		if (f.id === null) {
 			const j = await post({ action: 'folder', name: f.name });
-			if (j) cur = (j.folder as LinkFolderView).id;
+			if (j) addInto((j.folder as LinkFolderView).id);
 		} else if (f.name.trim() !== data?.folders.find((x) => x.id === f.id)?.name) await post({ action: 'rename', id: f.id, name: f.name });
 	}
 	async function removeFolder() {
@@ -135,7 +165,7 @@
 		if (n && !confirm(`Удалить папку? ${n} ссыл${n === 1 ? 'ка останется' : 'ки останутся'} без папки.`)) return;
 		folderForm = null;
 		if (await post({ action: 'folderDelete', id: f.id })) {
-			cur = null;
+			if (target === f.id) target = null;
 			say('Папка удалена');
 		}
 	}
@@ -144,7 +174,7 @@
 <svelte:head><title>Ссылки</title></svelte:head>
 
 <main>
-	<TopBar help="links" title="Ссылки" subtitle={folder?.name ?? ''} onAdd={() => field?.focus()} addLabel="Добавить ссылку">
+	<TopBar help="links" title="Ссылки" onAdd={() => field?.focus()} addLabel="Добавить ссылку">
 		{#snippet actions()}
 			<button class="icon" aria-label="Новая папка" title="Новая папка" onclick={() => (folderForm = { id: null, name: '' })}><FolderPlus size={22} /></button>
 		{/snippet}
@@ -164,6 +194,9 @@
 		/>
 		{#if draft.trim()}<button class="save" type="submit">Добавить</button>{/if}
 	</form>
+	{#if folder}
+		<p class="into"><FolderIcon size={15} /> Добавится в «{folder.name}» <button class="clear" aria-label="Добавлять без папки" title="Без папки" onclick={() => (target = null)}><X size={16} /></button></p>
+	{/if}
 
 	{#if error}<p class="note" role="alert">{error}</p>{/if}
 
@@ -174,31 +207,40 @@
 
 		{#if found}
 			{#if found.length}{@render list(found, true)}{:else}<p class="note">Ничего не нашлось.</p>{/if}
-		{:else if folder}
-			<div class="crumb">
-				<button class="back" onclick={() => (cur = null)}><ChevronLeft size={18} />Все</button>
-				<span class="name"><FolderIcon size={18} /> {folder.name}</span>
-				<button class="tool" aria-label="Папка: переименовать или удалить" title="Папка" onclick={() => (folderForm = { id: folder.id, name: folder.name })}><Ellipsis size={18} /></button>
-			</div>
-			{#if here.length}{@render list(here, false)}{:else}<p class="note">В папке пусто. Вставьте ссылку в поле сверху.</p>{/if}
-		{:else}
-			{#if data.folders.length}
-				<ul class="folders">
-					{#each data.folders as f (f.id)}
-						<li>
-							<button class="frow" onclick={() => (cur = f.id)}>
-								<FolderIcon size={20} /><span class="fname">{f.name}</span><span class="n">{countOf(f.id)}</span><ChevronRight size={18} />
+		{:else if data.folders.length || loose.length}
+			<!-- the tree: a branch per folder with its links, then those without a folder -->
+			<ul class="tree">
+				{#each data.folders as f (f.id)}
+					{@const open = !folded.includes(f.id)}
+					<li class="branch">
+						<div class="bhead">
+							<button class="bname" aria-expanded={open} onclick={() => fold(f.id)}>
+								<span class="chev" class:open><ChevronRight size={16} /></span><FolderIcon size={18} /><b>{f.name}</b><span class="n">{countOf(f.id)}</span>
 							</button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			{#if here.length}
-				{#if data.folders.length}<h2>Без папки</h2>{/if}
-				{@render list(here, false)}
-			{:else if !data.folders.length}
-				<p class="note">Вставьте ссылку в поле сверху. Папки — кнопкой «Новая папка».</p>
-			{/if}
+							<button class="tool" aria-label="Добавить ссылку в «{f.name}»" title="Добавить сюда" onclick={() => addInto(f.id)}><Plus size={18} /></button>
+							<button class="tool" aria-label="Папка «{f.name}»: переименовать или удалить" title="Папка" onclick={() => (folderForm = { id: f.id, name: f.name })}><Ellipsis size={18} /></button>
+						</div>
+						{#if open}
+							<div class="bbody">
+								{#if countOf(f.id)}{@render list(inFolder(f.id), false)}{:else}<p class="hint">Пусто — нажмите + у папки и вставьте ссылку.</p>{/if}
+							</div>
+						{/if}
+					</li>
+				{/each}
+				{#if loose.length}
+					{@const open = !folded.includes('none')}
+					<li class="branch">
+						<div class="bhead">
+							<button class="bname" aria-expanded={open} onclick={() => fold('none')}>
+								<span class="chev" class:open><ChevronRight size={16} /></span><span class="plain"><LinkIcon size={16} /></span><b>Без папки</b><span class="n">{loose.length}</span>
+							</button>
+						</div>
+						{#if open}<div class="bbody">{@render list(loose, false)}</div>{/if}
+					</li>
+				{/if}
+			</ul>
+		{:else}
+			<p class="note">Вставьте ссылку в поле сверху. Папки — кнопкой «Новая папка».</p>
 		{/if}
 	{:else if !error}
 		<p class="note">Загрузка…</p>
@@ -230,7 +272,7 @@
 		<ul class="pick" role="radiogroup" aria-label="Папка">
 			{#each [{ id: null, name: 'Без папки' }, ...(data?.folders ?? [])] as f (f.id ?? 'none')}
 				<li>
-					<button role="radio" aria-checked={eFolder === f.id} onclick={() => (eFolder = f.id)}>
+					<button role="radio" aria-checked={eFolder === f.id} onclick={() => moveTo(f.id)}>
 						<FolderIcon size={18} /><span>{f.name}</span>{#if eFolder === f.id}<Check size={18} />{/if}
 					</button>
 				</li>
@@ -304,35 +346,6 @@
 		font-weight: 600;
 		cursor: pointer;
 	}
-	.crumb {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		margin: 0 0 10px;
-	}
-	.back {
-		display: inline-flex;
-		align-items: center;
-		min-height: 40px;
-		padding: 0 12px 0 6px;
-		border: none;
-		border-radius: 12px;
-		background: var(--surface);
-		color: var(--text);
-		font: inherit;
-		cursor: pointer;
-	}
-	.name {
-		flex: 1;
-		min-width: 0;
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		font-weight: 700;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
 	.tool,
 	.more {
 		flex: none;
@@ -347,44 +360,90 @@
 		color: var(--muted);
 		cursor: pointer;
 	}
-	.folders,
 	.links {
 		display: grid;
 		gap: 6px;
 		margin-bottom: 12px;
 	}
-	.frow {
-		width: 100%;
+	.n {
+		color: var(--muted);
+		font-size: 14px;
+	}
+	.into {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		min-height: 52px;
-		padding: 0 12px 0 14px;
+		gap: 6px;
+		margin: -4px 4px 10px;
+		color: var(--muted);
+		font-size: 14px;
+	}
+	.clear {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
 		border: none;
-		border-radius: 12px;
-		background: var(--surface);
+		border-radius: 8px;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.tree {
+		display: grid;
+		gap: 4px;
+	}
+	.bhead {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.bname {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 44px;
+		padding: 0 4px;
+		border: none;
+		background: none;
 		color: var(--text);
 		font: inherit;
 		text-align: start;
 		cursor: pointer;
 	}
-	.fname {
-		flex: 1;
+	.bname b {
 		min-width: 0;
-		font-weight: 600;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.n {
+	.chev {
+		display: inline-flex;
+		color: var(--muted);
+		transition: transform 0.15s ease;
+	}
+	.chev.open {
+		transform: rotate(90deg);
+	}
+	.plain {
+		display: inline-flex;
+		color: var(--muted);
+	}
+	/* a branch's links hang from a thin line under the folder, as in «Входящих» tree */
+	.bbody {
+		margin: 0 0 8px 11px;
+		padding-left: 12px;
+		border-left: 2px solid var(--line);
+	}
+	.bbody .links {
+		margin-bottom: 0;
+	}
+	.hint {
+		margin: 4px 0 6px;
 		color: var(--muted);
 		font-size: 14px;
-	}
-	h2 {
-		margin: 14px 4px 6px;
-		color: var(--muted);
-		font-size: 13px;
-		font-weight: 600;
 	}
 	.links li {
 		display: flex;
