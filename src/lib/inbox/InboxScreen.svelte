@@ -27,6 +27,10 @@
 	import { firstTextBlock } from '../note.js';
 	import { inbox, memory, type Inbox } from './state.svelte.js';
 	import Cloud from '@lucide/svelte/icons/cloud';
+	import Newspaper from '@lucide/svelte/icons/newspaper';
+	import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
+	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
+	import Feed from './Feed.svelte';
 	import Segmented from '../Segmented.svelte';
 	import MemoryCloud from './MemoryCloud.svelte';
 	import FilterChips from '../FilterChips.svelte';
@@ -74,9 +78,11 @@
 	const now = $derived(new Date(`${today}T23:59:59`));
 
 	// ── folders ─────────────────────────────────────────────────────────────
-	type View = 'list' | 'tree' | 'folders' | 'map' | 'cloud';
+	type View = 'list' | 'feed' | 'tree' | 'folders' | 'map' | 'cloud';
 	const VIEWS: [View, string, typeof ListIcon][] = [
 		['list', 'Списком', ListIcon],
+		// 2.1.2027 (owner): «все записи, включая внутренние, как лента, которую читаешь»
+		['feed', 'Лентой: все записи целиком, одна за другой', Newspaper],
 		['tree', 'Деревом', FolderTree],
 		['folders', 'Папками', LayoutGrid],
 		['map', 'Картой: папка тем больше, чем больше в ней записей', LayoutDashboard],
@@ -203,6 +209,13 @@
 	}
 	function fold(k: string) {
 		folded[k] = !folded[k];
+		keep(K('folded'), folded);
+	}
+	/** 2.1.2027 (owner): «в опции дерева добавь „свернуть все“ через иконку» — every branch at once, and back */
+	const allFolded = $derived([...folders.map((f) => String(f.id)), 'none'].every((k) => folded[k]));
+	function foldAll() {
+		const to = !allFolded;
+		folded = Object.fromEntries([...folders.map((f) => String(f.id)), 'none'].map((k) => [k, to]));
 		keep(K('folded'), folded);
 	}
 	function edit(f: InboxFolderView | null) {
@@ -460,11 +473,17 @@
 	<select aria-label="Порядок" value={sort} onchange={(e) => ((sort = e.currentTarget.value as InboxSort), keep(K('sort'), sort))}>
 		{#each INBOX_SORTS as [k, t] (k)}<option value={k}>{t}</option>{/each}
 	</select>
-	<span class="grow"></span>
+	<span class="tools">
+	{#if view === 'tree' && !cur && folders.length}
+		<button class="tool" aria-label={allFolded ? 'Развернуть все папки' : 'Свернуть все папки'} title={allFolded ? 'Развернуть все' : 'Свернуть все'} onclick={foldAll}
+			>{#if allFolded}<ChevronsUpDown size={18} />{:else}<ChevronsDownUp size={18} />{/if}</button
+		>
+	{/if}
 	<button class="tool" aria-label="Новая папка" title="Новая папка" onclick={() => edit(null)}><FolderPlus size={18} /></button>
+	</span>
 </div>
 
-{#if cur && view !== 'cloud'}
+{#if cur && view !== 'cloud' && view !== 'feed'}
 	<!-- inside a folder: the way back, its name, its menu; a row dragged onto «Все» leaves the folder -->
 	<div class="crumb">
 		<button class="back" class:over={over === 'none'} ondragover={(e) => dragOver(e, 'none')} ondragleave={() => (over = null)} ondrop={(e) => drop(e, 'none')} onclick={() => (box.current = null)}><ChevronLeft size={18} />Все</button>
@@ -577,6 +596,20 @@
 		</div>
 		{#if !folded.none && loose.length}<div class="bbody">{@render rows(loose, false)}</div>{/if}
 	</section>
+{:else if view === 'feed'}
+	<Feed
+		items={sortItems((cur === 'none' ? loose : cur ? itemsOf(cur.id) : box.open).filter(fits), sort)}
+		all={box.open}
+		folders={box.folders}
+		{now}
+		{sort}
+		onOpen={(i) => (openItem = i)}
+		bind:only={box.current}
+	>
+		{#if wordsHere && hereAll.length}
+			<FilterChips options={langChips} bind:value={langOnly} total={hereAll.length} label="Язык слов" all="Все языки" />
+		{/if}
+	</Feed>
 {:else if view === 'cloud'}
 	<MemoryCloud items={[...box.open, ...box.history.filter((i) => i.status === 'done')]} folders={box.folders} {now} onOpen={(i) => (openItem = i)} bind:only={box.current} keep={fits}>
 		{#if wordsHere && hereAll.length}
@@ -588,7 +621,7 @@
 {:else}
 	<p class="empty">{mem ? 'Всё усвоено или пока пусто. Запиши — появится здесь.' : 'Входящие пусты. Запиши мысль — разберёшь потом.'}</p>
 {/if}
-{#if box.open.length && view !== 'cloud'}
+{#if box.open.length && view !== 'cloud' && view !== 'feed'}
 	<p class="hint">{mem ? 'Тап — открыть.' : 'Тап — разобрать или переложить в папку.'} {mouse ? 'Мышкой запись перетаскивается на папку.' : `Свайп вправо — в папку или «${mem ? 'усвоено' : 'сделано'}», влево — удалить.`}</p>
 {/if}
 
@@ -784,8 +817,10 @@
 		font-weight: 600;
 		cursor: pointer;
 	}
+	/* the views, the order and the tools: what does not fit a phone's width goes to a second line, never off-screen */
 	.bar {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
 		margin: 0 0 10px;
@@ -824,8 +859,11 @@
 		font: inherit;
 		font-size: 14px;
 	}
-	.grow {
-		flex: 1;
+	/* the tools keep to the right, on the first line or the second */
+	.tools {
+		display: flex;
+		gap: 8px;
+		margin-left: auto;
 	}
 	.bar .tool {
 		background: var(--surface);

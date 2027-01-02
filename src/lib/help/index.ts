@@ -31,6 +31,7 @@ export const ICON_NAMES = [
 	'link',
 	'collapse',
 	'expand',
+	'feed',
 	'history',
 	'help',
 	'inbox',

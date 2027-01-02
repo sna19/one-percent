@@ -16,6 +16,7 @@
 	import Archive from '@lucide/svelte/icons/archive';
 	import LinkIcon from '@lucide/svelte/icons/link';
 	import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
+	import Newspaper from '@lucide/svelte/icons/newspaper';
 	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
 	import History from '@lucide/svelte/icons/history';
 	import CircleHelp from '@lucide/svelte/icons/circle-help';
@@ -71,6 +72,7 @@
 		link: LinkIcon,
 		collapse: ChevronsDownUp,
 		expand: ChevronsUpDown,
+		feed: Newspaper,
 		history: History,
 		help: CircleHelp,
 		inbox: InboxIcon,

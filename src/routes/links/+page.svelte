@@ -3,6 +3,8 @@
 	import { page } from '$app/state';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Plus from '@lucide/svelte/icons/plus';
+	import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
+	import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
 	import X from '@lucide/svelte/icons/x';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import FolderIcon from '@lucide/svelte/icons/folder';
@@ -73,6 +75,17 @@
 
 	function fold(k: number | 'none') {
 		folded = folded.includes(k) ? folded.filter((x) => x !== k) : [...folded, k];
+		try {
+			localStorage.setItem('links-tree-folded', JSON.stringify(folded));
+		} catch {
+			/* not critical */
+		}
+	}
+	/** «Свернуть все» (owner 2.1.2027, the same icon as in «Входящих» tree) — every branch at once, and back */
+	const branchKeys = $derived<(number | 'none')[]>([...(data?.folders ?? []).map((f) => f.id), 'none']);
+	const allFolded = $derived(branchKeys.every((k) => folded.includes(k)));
+	function foldAll() {
+		folded = allFolded ? [] : [...branchKeys];
 		try {
 			localStorage.setItem('links-tree-folded', JSON.stringify(folded));
 		} catch {
@@ -176,6 +189,11 @@
 <main>
 	<TopBar help="links" title="Ссылки" onAdd={() => field?.focus()} addLabel="Добавить ссылку">
 		{#snippet actions()}
+			{#if data?.folders.length}
+				<button class="icon" aria-label={allFolded ? 'Развернуть все папки' : 'Свернуть все папки'} title={allFolded ? 'Развернуть все' : 'Свернуть все'} onclick={foldAll}
+					>{#if allFolded}<ChevronsUpDown size={22} />{:else}<ChevronsDownUp size={22} />{/if}</button
+				>
+			{/if}
 			<button class="icon" aria-label="Новая папка" title="Новая папка" onclick={() => (folderForm = { id: null, name: '' })}><FolderPlus size={22} /></button>
 		{/snippet}
 	</TopBar>
