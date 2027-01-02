@@ -42,8 +42,9 @@
 	};
 	/*
 	 * 2.1.2027 (owner): «Свернуть одним нажатием, а управлять и редактировать — двумя нажатиями. Так я смогу лучше
-	 * управлять экраном». One tap on a card: whole ↔ its first line (a long one starts as a look at its beginning,
-	 * with «Продолжить»); two taps: the record's sheet — change, move, delete.
+	 * управлять экраном». One tap on a card: whole ↔ folded; two taps: the record's sheet — change, move, delete.
+	 * Owner the same day: «сворачивание должно вернуться к тем количествам строчек, что и до нажатия „продолжить“» —
+	 * a long one folds back to the look at its beginning it started as; a short one folds to its first line.
 	 */
 	type Shape = 'full' | 'line' | 'look';
 	let shapes = $state<Record<string, Shape>>({});
@@ -52,7 +53,7 @@
 	const tapCard = (i: InboxItemView) =>
 		tap(
 			i.clientId,
-			() => (shapes[i.clientId] = shapeOf(i) === 'full' ? 'line' : 'full'),
+			() => (shapes[i.clientId] = shapeOf(i) !== 'full' ? 'full' : isLong(i) ? 'look' : 'line'),
 			() => onOpen(i)
 		);
 
