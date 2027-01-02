@@ -70,6 +70,28 @@
 	/** the folded toolbar is shown */
 	let unfolded = $state(false);
 	const bar = $derived(!fold || unfolded || full);
+	/*
+	 * 2.1.2027 (owner): «когда пытаюсь редактировать клавиатурой в полный экран — панель редактора исчезает». On the
+	 * iPhone the keyboard shrinks the visible part and the page scrolls under it, taking a fixed top edge out of sight.
+	 * On the whole screen the editor follows what is visible: its top and height are the visual viewport's, the toolbar
+	 * stays above the keyboard and the text shrinks.
+	 */
+	let seen = $state<{ top: number; h: number } | null>(null);
+	$effect(() => {
+		const v = typeof window !== 'undefined' ? window.visualViewport : null;
+		if (!full || !v) {
+			seen = null;
+			return;
+		}
+		const update = () => (seen = { top: v.offsetTop, h: v.height });
+		update();
+		v.addEventListener('resize', update);
+		v.addEventListener('scroll', update);
+		return () => {
+			v.removeEventListener('resize', update);
+			v.removeEventListener('scroll', update);
+		};
+	});
 
 	function save() {
 		clearTimeout(timer);
@@ -302,7 +324,18 @@
 
 </script>
 
-<div class="rich" class:grow class:full class:fold class:joined={fold && unfolded} class:compact class:titled>
+<div
+	class="rich"
+	class:grow
+	class:full
+	class:fold
+	class:joined={fold && unfolded}
+	class:compact
+	class:titled
+	style:top={seen ? `${seen.top}px` : undefined}
+	style:height={seen ? `${seen.h}px` : undefined}
+	style:bottom={seen ? 'auto' : undefined}
+>
 	{#if full}
 		<header class="full-head">
 			<span>{label}</span>
